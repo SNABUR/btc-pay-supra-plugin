@@ -65,13 +65,13 @@ public class SupraPoolTests
     }
 
     [Fact]
-    public async Task PoolAllocatesFromHeightZeroWhenRpcFails()
+    public async Task PoolRefusesToAllocateWithoutABlockHeight()
     {
         var store = new FakeStore(new SupraAddress { StoreId = "s1", Address = "0x" + new string('c', 64) });
         var pool = new SupraAddressPool(store, FakeRpc(0), NullLogger<SupraAddressPool>.Instance);
-        var address = await pool.AllocateAsync("s1", "inv", CancellationToken.None);
-        Assert.Equal("0x" + new string('c', 64), address.Address);
-        Assert.Equal(0, store.LastHeight);
+        await Assert.ThrowsAsync<PaymentMethodUnavailableException>(
+            () => pool.AllocateAsync("s1", "inv", CancellationToken.None));
+        Assert.Equal(0, store.Attempts);
     }
 
     [Fact]
@@ -109,11 +109,9 @@ public class SupraPoolTests
         private readonly Dictionary<(string StoreId, string InvoiceId), SupraAddress> _allocated = new();
 
         public int Attempts { get; private set; }
-        public long LastHeight { get; private set; }
 
         public Task<SupraAddress?> TryAllocateAsync(string storeId, string invoiceId, long startBlockHeight, CancellationToken ct)
         {
-            LastHeight = startBlockHeight;
             Attempts++;
             var address = results[Math.Min(Attempts, results.Length) - 1];
             if (address is not null)

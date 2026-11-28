@@ -69,6 +69,27 @@ public class SupraRpcClientTests
     }
 
     [Fact]
+    public async Task GetSupraBtcAsync_ReturnsNullWhenTimestampIsInTheFuture()
+    {
+        var future = DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeMilliseconds();
+        var client = Client((_, _) => Json($$"""{"result":["116700000000000",18,"{{future}}","{{future}}"]}"""));
+        Assert.Null(await client.GetSupraBtcAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task GetSupraBtcAsync_DoesNotFetchBtcWhenSupraPriceFails()
+    {
+        var calls = 0;
+        var client = Client((_, _) =>
+        {
+            calls++;
+            return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+        });
+        Assert.Null(await client.GetSupraBtcAsync(CancellationToken.None));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
     public async Task GetBlockHeightAsync_ReadsHeaderHeight()
     {
         var client = Client((_, _) => Json("""{"header":{"height":60349632}}"""));

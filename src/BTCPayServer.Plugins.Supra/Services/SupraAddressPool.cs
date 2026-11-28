@@ -19,7 +19,11 @@ public class SupraAddressPool(ISupraAddressStore store, SupraRpcClient rpc, ILog
 
         var height = await rpc.GetBlockHeightAsync(ct);
         if (height == 0)
-            logger.LogWarning("Supra: could not read block height, watching payments from height 0");
+        {
+            // An unknown floor would let an old deposit look new on a fresh invoice.
+            logger.LogWarning("Supra: could not read block height, refusing to allocate an address");
+            throw new PaymentMethodUnavailableException("Supra: no se pudo leer la altura de bloque");
+        }
 
         for (var attempt = 0; attempt < MaxAttempts; attempt++)
         {

@@ -8,6 +8,8 @@ public static class SupraAddressParser
 {
     private static readonly Regex Pattern = new("^0x[0-9a-f]{64}$", RegexOptions.Compiled);
 
+    public static bool IsValid(string address) => Pattern.IsMatch(address);
+
     public static IReadOnlyList<string> Parse(string text)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);

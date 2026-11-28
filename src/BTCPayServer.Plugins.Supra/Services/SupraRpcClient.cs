@@ -27,8 +27,11 @@ public class SupraRpcClient(IHttpClientFactory httpClientFactory, SupraRpcOption
     public async Task<decimal?> GetSupraBtcAsync(CancellationToken ct)
     {
         var supraUsd = await GetPriceAsync(SupraUsdPair, ct);
+        if (supraUsd is null or <= 0)
+            return null;
+        // No point asking for the second quote if the first is unusable.
         var btcUsd = await GetPriceAsync(BtcUsdPair, ct);
-        if (supraUsd is null or <= 0 || btcUsd is null or <= 0)
+        if (btcUsd is null or <= 0)
             return null;
         try
         {
@@ -219,9 +222,13 @@ public class SupraRpcClient(IHttpClientFactory httpClientFactory, SupraRpcOption
 
             var rawPrice = ReadDecimal(result[0]);
             var timestampMs = ReadLong(result[2]);
-            if (rawPrice is null or <= 0 || timestampMs is null ||
-                timestampMs < MinUnixMs || timestampMs > MaxUnixMs ||
-                DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeMilliseconds(timestampMs.Value) > MaxPriceAge)
+            var now = DateTimeOffset.UtcNow;
+            // A timestamp far ahead of us (broken clock or bogus answer) is as invalid as a stale one.
+            var priceTime = timestampMs is >= MinUnixMs and <= MaxUnixMs
+                ? DateTimeOffset.FromUnixTimeMilliseconds(timestampMs.Value)
+                : (DateTimeOffset?)null;
+            if (rawPrice is null or <= 0 || priceTime is null ||
+                (now - priceTime.Value).Duration() > MaxPriceAge)
             {
                 logger.LogWarning("Supra oracle price for pair {Pair} is missing or stale", pair);
                 return null;

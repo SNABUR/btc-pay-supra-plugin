@@ -62,9 +62,10 @@ public class EfSupraAddressStore(IDbContextFactory<SupraDbContext> contextFactor
             .ToHashSetAsync(ct);
         var imported = 0;
         var skipped = 0;
-        foreach (var address in addresses)
+        foreach (var raw in addresses)
         {
-            if (!existing.Add(address))
+            var address = raw.Trim().ToLowerInvariant();
+            if (!SupraAddressParser.IsValid(address) || !existing.Add(address))
             {
                 skipped++;
                 continue;
