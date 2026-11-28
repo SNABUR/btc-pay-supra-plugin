@@ -187,6 +187,11 @@ public class SupraPaymentPoller(
             {
                 throw;
             }
+            catch (SupraRateLimitedException)
+            {
+                // Let the poll loop apply backoff instead of hammering the RPC for every invoice.
+                throw;
+            }
             catch (Exception ex)
             {
                 // One malformed prompt/payment blob must not kill detection for every invoice.
