@@ -193,7 +193,7 @@ git commit -m "feat: scaffold Supra plugin and register SUPRA network"
 - Produces:
   - `record SupraRpcOptions(string RpcUrl, string OracleModule)`
   - `record SupraDeposit(string TxHash, long BlockHeight, decimal Amount)`
-  - `SupraRpcClient(HttpClient http, SupraRpcOptions options, ILogger<SupraRpcClient> logger)` con
+  - `SupraRpcClient(IHttpClientFactory httpClientFactory, SupraRpcOptions options, ILogger<SupraRpcClient> logger)` con
     `Task<decimal?> GetSupraBtcAsync(CancellationToken ct)` y
     `Task<long> GetBlockHeightAsync(CancellationToken ct)`.
 
@@ -208,7 +208,7 @@ public class SupraRpcClientTests
     private static readonly long NowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
     private static SupraRpcClient Client(Func<HttpRequestMessage, string, HttpResponseMessage> respond)
-        => new(new HttpClient(new FakeHandler(respond)),
+        => new(new FakeFactory(new HttpClient(new FakeHandler(respond))),
             new SupraRpcOptions("https://rpc.test", Oracle),
             NullLogger<SupraRpcClient>.Instance);
 
@@ -287,7 +287,7 @@ var oracleModule = chainName == ChainName.Mainnet
 services.AddSingleton(new SupraRpcOptions(rpcUrl, oracleModule));
 services.AddHttpClient("supra", c => c.Timeout = TimeSpan.FromSeconds(20));
 services.AddSingleton(sp => new SupraRpcClient(
-    sp.GetRequiredService<IHttpClientFactory>().CreateClient("supra"),
+    sp.GetRequiredService<IHttpClientFactory>(),
     sp.GetRequiredService<SupraRpcOptions>(),
     sp.GetRequiredService<ILogger<SupraRpcClient>>()));
 ```
@@ -321,7 +321,7 @@ git add -A && git commit -m "feat: add Supra RPC client for oracle price and blo
 public async Task ReturnsOneSupraBtcPairAndCachesIt()
 {
     var calls = 0;
-    var client = new SupraRpcClient(new HttpClient(new FakeHandler((_, _) =>
+    var client = new SupraRpcClient(new FakeFactory(new HttpClient(new FakeHandler((_, _) =>
     {
         Interlocked.Increment(ref calls);
         return Json($$"""{"result":["116700000000000",18,"{{NowMs}}","{{NowMs}}"]}""");
@@ -694,7 +694,7 @@ public void FeatureFlagsDetectFaMigration()
 public async Task ClientThrowsRateLimitedOn429()
 {
     var client = new SupraRpcClient(
-        new HttpClient(new FakeHandler((_, _) => new HttpResponseMessage(HttpStatusCode.TooManyRequests))),
+        new FakeFactory(new HttpClient(new FakeHandler((_, _) => new HttpResponseMessage(HttpStatusCode.TooManyRequests)))),
         new SupraRpcOptions("https://rpc.test", Oracle), NullLogger<SupraRpcClient>.Instance);
     await Assert.ThrowsAsync<SupraRateLimitedException>(
         () => client.GetDepositsAsync("0x" + new string('d', 64), CancellationToken.None));
