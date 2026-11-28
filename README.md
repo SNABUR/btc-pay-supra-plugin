@@ -74,6 +74,8 @@ Indexes start at 0 and are used in order.
 
 Keep the mnemonic offline and backed up: the plugin cannot spend from these addresses, so the
 mnemonic is the only way to move the funds later. Never commit it or paste it into the BTCPay UI.
+The phrase also lands in your shell history: clear that entry afterwards, or prefix the command with
+a space when `HISTCONTROL` contains `ignorespace`.
 
 ## Loading the pool and enabling payments
 

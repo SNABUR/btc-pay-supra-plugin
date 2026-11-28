@@ -66,6 +66,8 @@ function usage() {
 function parseCount(raw) {
   const count = Number(raw);
   if (!Number.isInteger(count) || count < 1) fail('--count must be a positive integer');
+  // The largest valid index is 0x7fffffff; a larger count would overflow HARDENED + index.
+  if (count > HARDENED) fail('--count must be at most 2147483648 (0x80000000)');
   return count;
 }
 
@@ -86,7 +88,8 @@ function main(argv) {
     if (argv[i] === '--mnemonic') mnemonic = argv[++i];
     else if (argv[i] === '--count') count = parseCount(argv[++i]);
     else if (argv[i] === '--help' || argv[i] === '-h') return usage();
-    else fail(`Unknown argument: ${argv[i]}\nRun with --help for usage.`);
+    // Never echo the raw token: a bare seed phrase must not reach logs or terminals.
+    else fail('Unknown argument (run with --help for usage).');
   }
 
   if (!mnemonic) {
