@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using BTCPayServer.Client.Models;
 using BTCPayServer.Data;
 using BTCPayServer.Events;
 using BTCPayServer.Payments;
@@ -106,11 +107,30 @@ public class SupraPaymentPoller(
     /// <summary>One pass: detect new deposits and recompute confirmations of known ones.</summary>
     private async Task PollAsync(CancellationToken ct)
     {
+        // Watch the address, not the invoice: BTCPay stops monitoring an invoice when it expires,
+        // but a late deposit must still be credited for the full window.
         var cutoff = DateTimeOffset.UtcNow - MaxInvoiceAge;
-        var invoices = (await invoiceRepository.GetMonitoredInvoices(pmi, ct))
-            .Where(i => i.InvoiceTime >= cutoff)
-            .ToArray();
-        if (invoices.Length == 0)
+        List<string> allocatedInvoiceIds;
+        await using (var db = await dbContextFactory.CreateDbContextAsync(ct))
+        {
+            allocatedInvoiceIds = await db.Addresses.AsNoTracking()
+                .Where(a => a.InvoiceId != null && a.AllocatedAt >= cutoff)
+                .Select(a => a.InvoiceId!)
+                .Distinct()
+                .ToListAsync(ct);
+        }
+        if (allocatedInvoiceIds.Count == 0)
+            return;
+
+        var invoices = new List<InvoiceEntity>();
+        foreach (var invoiceId in allocatedInvoiceIds)
+        {
+            var invoice = await invoiceRepository.GetInvoice(invoiceId);
+            if (invoice is null || invoice.Status is InvoiceStatus.Settled)
+                continue;
+            invoices.Add(invoice);
+        }
+        if (invoices.Count == 0)
             return;
 
         var height = await rpc.GetBlockHeightAsync(ct);
@@ -152,7 +172,7 @@ public class SupraPaymentPoller(
                         Status = SupraConfirmationPolicy.StatusFor(confirmations, invoice.SpeedPolicy, minConfirmations),
                         Created = DateTimeOffset.UtcNow,
                         InvoiceDataId = invoice.Id
-                    }.Set(invoice, handler, new SupraPaymentData(deposit.TxHash, deposit.BlockHeight, confirmations));
+                    }.Set(invoice, handler, new SupraPaymentData(deposit.TxHash, deposit.BlockHeight, confirmations, minConfirmations));
 
                     var payment = await paymentService.AddPayment(paymentData, new HashSet<string>(StringComparer.Ordinal) { deposit.TxHash });
                     if (payment is null)
@@ -163,11 +183,18 @@ public class SupraPaymentPoller(
                     }
                     logger.LogInformation("Supra: invoice {InvoiceId} received {Amount} {Currency} in {PaymentId}",
                         invoice.Id, payment.Value, payment.Currency, paymentData.Id);
-                    eventAggregator.Publish(new InvoiceEvent(invoice, InvoiceEvent.ReceivedPayment) { Payment = payment });
+                    if (prompt.Activated)
+                        eventAggregator.Publish(new InvoiceEvent(invoice, InvoiceEvent.ReceivedPayment) { Payment = payment });
+                    else
+                        // An inactive prompt has no watcher to pick the payment up; just refresh the invoice.
+                        invoiceIdsToNotify.Add(invoice.Id);
                 }
 
                 foreach (var payment in existingPayments)
                 {
+                    // A settled payment never goes back to processing, whatever the reorg or RPC says.
+                    if (payment.Status is PaymentStatus.Settled)
+                        continue;
                     if (handler.ParsePaymentDetails(payment.Details) is not SupraPaymentData details)
                         continue;
                     var confirmations = Confirmations(height, details.BlockHeight);
@@ -178,7 +205,8 @@ public class SupraPaymentPoller(
                         continue;
                     payment.Status = status;
                     payment.Details = JToken.FromObject(
-                        new SupraPaymentData(details.TxHash, details.BlockHeight, confirmations), handler.Serializer);
+                        new SupraPaymentData(details.TxHash, details.BlockHeight, confirmations, details.MinConfirmations),
+                        handler.Serializer);
                     paymentsToUpdate.Add(payment);
                     invoiceIdsToNotify.Add(invoice.Id);
                 }
@@ -199,10 +227,8 @@ public class SupraPaymentPoller(
             }
         }
 
-        if (paymentsToUpdate.Count == 0)
-            return;
-
-        await paymentService.UpdatePayments(paymentsToUpdate);
+        if (paymentsToUpdate.Count > 0)
+            await paymentService.UpdatePayments(paymentsToUpdate);
         foreach (var invoiceId in invoiceIdsToNotify)
             eventAggregator.Publish(new InvoiceNeedUpdateEvent(invoiceId));
     }

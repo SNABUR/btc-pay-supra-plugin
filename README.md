@@ -92,9 +92,6 @@ If the pool has no free address, the payment method is unavailable for new invoi
 addresses before the pool runs out. Every invoice consumes one address permanently, even if it is
 never paid, so generate a comfortable surplus.
 
-The `Enabled` toggle on the plugin page is stored but not read by the payment handler; enabling
-the method in **Payment Methods** is what controls checkout availability.
-
 ## RPC endpoint and networks
 
 The server reads the Supra RPC URL from the `BTCPAY_SUPRA_RPC_URL` environment variable (or the
@@ -114,9 +111,9 @@ watching. That is a privacy trade-off of using a third-party endpoint.
 
 ## How settlement works
 
-The poller runs every 30 seconds and looks at invoices that are still monitored by BTCPay. For each
-SUPRA invoice it reads the deposit events of the assigned address, records new deposits, and updates
-their confirmation count.
+The poller runs every 30 seconds and looks at every SUPRA address allocated in the last seven days,
+regardless of the invoice's status. For each address it reads the deposit events, records new
+deposits on its invoice, and updates their confirmation count.
 
 An invoice's payment settles at the higher of the store's **MinConfirmations** and the requirement
 implied by BTCPay's invoice **SpeedPolicy**:
@@ -144,7 +141,8 @@ migration flags, the plugin stops deposit detection rather than credit the wrong
   payment attribution simple but requires a large enough pool.
 - **Native SUPRA only.** Only the native coin's `CoinStore` deposits are detected; other fungible
   assets and NFTs are not supported.
-- **Seven-day invoice window.** Invoices older than seven days are no longer polled.
+- **Seven-day watching window.** An address is watched for seven days after allocation, regardless
+  of the invoice's status. Deposits that arrive after that window are not credited.
 - **No payment URI.** Supra has no registered payment URI scheme, so the checkout QR code encodes
   the bare address and BTCPay displays the amount separately.
 - **No refunds or reorg handling beyond confirmations.** A deposit that disappears in a reorg after

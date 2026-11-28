@@ -29,6 +29,8 @@ public class SupraCheckoutModelExtension : ICheckoutModelExtension
     public void ModifyCheckoutModel(CheckoutModelContext context)
     {
         context.Model.CheckoutBodyComponentName = BitcoinCheckoutModelExtension.CheckoutBodyComponentName;
+        // The link is a bare address, so "Pay in wallet" would only navigate to a 404.
+        context.Model.ShowPayInWalletButton = false;
 
         var payment = context.InvoiceEntity.GetPayments(true)
             .Where(p => p.PaymentMethodId == PaymentMethodId)
@@ -36,9 +38,8 @@ public class SupraCheckoutModelExtension : ICheckoutModelExtension
         if (payment is not null && payment.GetDetails<SupraPaymentData>(context.Handler) is { } data)
         {
             context.Model.ReceivedConfirmations = data.Confirmations;
-            // shortcut: store MinConfirmations is unreadable until the settings task lands; the checkout assumes the default of 1.
             context.Model.RequiredConfirmations = SupraConfirmationPolicy.RequiredConfirmations(
-                context.InvoiceEntity.SpeedPolicy, 1);
+                context.InvoiceEntity.SpeedPolicy, data.MinConfirmations > 0 ? data.MinConfirmations : 1);
         }
 
         context.Model.InvoiceBitcoinUrl = context.Model.InvoiceBitcoinUrlQR =
