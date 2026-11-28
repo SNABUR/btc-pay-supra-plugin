@@ -50,15 +50,16 @@ Estas son las formas en que el software puede hacer daño aunque los tests "pase
 **Interfaces:**
 - Produces: `SupraNetwork : BTCPayNetworkBase` (ctor sin parámetros, `CryptoCode`, `DisplayName`, `Divisibility`, `CryptoImagePath`, `DefaultRateRules`).
 
-- [ ] **Step 1: Clonar la plantilla oficial en el repo**
+- [ ] **Step 1: Traer la plantilla oficial al repo**
 
-El repo solo contiene `docs/`. Guardar docs aparte, clonar y restaurar:
+El repo ya es un repo git con `docs/` commiteado, así que no se puede clonar encima. Copiar el
+árbol sin `.git` y agregar BTCPay como submódulo en el tag estable más reciente (v2.4.7 al escribir
+este plan):
 
 ```bash
-cd /mnt/DATOS-E/projects/btc-pay-supra-pluginj
-mv docs /tmp/opencode/supra-docs
-git clone --recurse-submodules https://github.com/btcpayserver/btcpayserver-plugin-template.git .
-mv /tmp/opencode/supra-docs docs
+git clone --depth 1 https://github.com/btcpayserver/btcpayserver-plugin-template.git /tmp/opencode/supra-template
+rsync -a --exclude .git --exclude submodules --exclude .gitmodules /tmp/opencode/supra-template/ ./
+git submodule add --depth 1 --branch v2.4.7 https://github.com/btcpayserver/btcpayserver submodules/btcpayserver
 ```
 
 - [ ] **Step 2: Renombrar la plantilla**
@@ -555,14 +556,14 @@ public async Task PreparePromptThrowsWhenPoolEmpty()
 - [ ] **Step 2: Correr y ver que fallan**
 - [ ] **Step 3: Implementar**
 
-`BeforeFetchingRates`: `context.Prompt.Currency = "SUPRA"; context.Prompt.Divisibility = 8;`.
+`BeforeFetchingRates`: `context.Prompt.Currency = network.CryptoCode; context.Prompt.Divisibility = network.Divisibility;`.
 
 `ConfigurePrompt`:
 
 ```csharp
 var details = await PreparePromptAsync(context.Store.Id, context.InvoiceEntity.Id, CancellationToken.None);
-context.Prompt.Currency = "SUPRA";
-context.Prompt.Divisibility = 8;
+context.Prompt.Currency = network.CryptoCode;
+context.Prompt.Divisibility = network.Divisibility;
 context.Prompt.Destination = details.Address;
 context.Prompt.Details = JObject.FromObject(details, Serializer);
 context.TrackedDestinations.Add(details.Address);
