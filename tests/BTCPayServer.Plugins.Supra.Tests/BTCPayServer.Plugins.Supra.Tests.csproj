@@ -16,6 +16,8 @@
     <ProjectReference Include="..\..\src\BTCPayServer.Plugins.Supra\BTCPayServer.Plugins.Supra.csproj" />
     <!-- The plugin excludes runtime assets of its references, so rating types need their own copy here -->
     <ProjectReference Include="..\..\submodules\btcpayserver\BTCPayServer.Rating\BTCPayServer.Rating.csproj" />
+    <!-- The PostgreSQL-backed store test needs the provider at runtime; the plugin excludes it in Release. -->
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
     <PackageReference Include="xunit.v3" Version="4.0.2" />
   </ItemGroup>
 
