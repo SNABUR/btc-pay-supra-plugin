@@ -1,0 +1,18 @@
+{
+  "name": "supra-address-generator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Generate SUPRA addresses for the BTCPay Server plugin address pool",
+  "license": "MIT",
+  "scripts": {
+    "selftest": "tsx generate-addresses.ts --selftest"
+  },
+  "dependencies": {
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@scure/bip39": "2.4.0"
+  },
+  "devDependencies": {
+    "tsx": "4.23.15"
+  }
+}
