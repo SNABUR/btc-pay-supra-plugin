@@ -45,6 +45,8 @@ public class Plugin : BaseBTCPayServerPlugin
             sp.GetRequiredService<SupraRpcOptions>(),
             sp.GetRequiredService<ILogger<SupraRpcClient>>()));
 
+        services.AddRateProvider<SupraOracleRateProvider>();
+
         var network = new SupraNetwork();
         var pmi = PaymentTypes.CHAIN.GetPaymentMethodId(network.CryptoCode);
         services.AddDefaultPrettyName(pmi, network.DisplayName);
