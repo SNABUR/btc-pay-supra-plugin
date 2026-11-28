@@ -6,6 +6,7 @@ using BTCPayServer.Configuration;
 using BTCPayServer.Hosting;
 using BTCPayServer.Payments;
 using BTCPayServer.Plugins.Supra.Data;
+using BTCPayServer.Plugins.Supra.Payments;
 using BTCPayServer.Plugins.Supra.Services;
 using BTCPayServer.Services;
 using Microsoft.Extensions.Configuration;
@@ -55,6 +56,9 @@ public class Plugin : BaseBTCPayServerPlugin
         var network = new SupraNetwork();
         var pmi = PaymentTypes.CHAIN.GetPaymentMethodId(network.CryptoCode);
         services.AddDefaultPrettyName(pmi, network.DisplayName);
+        services.AddSingleton(provider =>
+            (IPaymentMethodHandler)ActivatorUtilities.CreateInstance(
+                provider, typeof(SupraPaymentMethodHandler), network));
         services.AddBTCPayNetwork(network)
             .AddTransactionLinkProvider(pmi, new DefaultTransactionLinkProvider(
                 chainName == ChainName.Mainnet

@@ -1,0 +1,101 @@
+using System.Net;
+using System.Text;
+using BTCPayServer.Data;
+using BTCPayServer.Logging;
+using BTCPayServer.Payments;
+using BTCPayServer.Plugins.Supra.Data;
+using BTCPayServer.Plugins.Supra.Payments;
+using BTCPayServer.Plugins.Supra.Services;
+using BTCPayServer.Services.Invoices;
+using Microsoft.Extensions.Logging.Abstractions;
+using Newtonsoft.Json.Linq;
+
+namespace BTCPayServer.Plugins.Supra.Tests;
+
+public class SupraPaymentMethodHandlerTests
+{
+    private const string Oracle = "0xe3948c9e3a24c51c4006ef2acc44606055117d021158f320062df099c4a94150::supra_oracle_storage";
+    private static readonly string Addr = "0x" + new string('a', 64);
+
+    [Fact]
+    public async Task PreparePromptAllocatesAddress()
+    {
+        var handler = NewHandler(new FakeStore(new SupraAddress
+        {
+            StoreId = "s1", Address = Addr, InvoiceId = null, StartBlockHeight = null
+        }));
+        var details = await handler.PreparePromptAsync("s1", "inv1", CancellationToken.None);
+        Assert.Equal(Addr, details.Address);
+        Assert.True(details.StartBlockHeight > 0);
+    }
+
+    [Fact]
+    public async Task PreparePromptThrowsWhenPoolEmpty()
+    {
+        var handler = NewHandler(new FakeStore());
+        await Assert.ThrowsAsync<PaymentMethodUnavailableException>(
+            () => handler.PreparePromptAsync("s1", "inv1", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ConfigurePromptFillsPromptFromTheAllocatedAddress()
+    {
+        var handler = NewHandler(new FakeStore(new SupraAddress { StoreId = "s1", Address = Addr }));
+        var context = new PaymentMethodContext(
+            new StoreData(), new StoreBlob(), new JObject(), handler,
+            new InvoiceEntity { Id = "inv1", StoreId = "s1", Currency = "USD" },
+            new InvoiceLogs(), null!);
+
+        await handler.ConfigurePrompt(context);
+
+        Assert.Equal(handler.PaymentMethodId, context.Prompt.PaymentMethodId);
+        Assert.Equal("SUPRA", context.Prompt.Currency);
+        Assert.Equal(8, context.Prompt.Divisibility);
+        Assert.Equal(Addr, context.Prompt.Destination);
+        Assert.Contains(Addr, context.TrackedDestinations);
+        var details = Assert.IsType<SupraPaymentPromptDetails>(handler.ParsePaymentPromptDetails(context.Prompt.Details));
+        Assert.Equal(Addr, details.Address);
+        Assert.Equal(100, details.StartBlockHeight);
+    }
+
+    private static SupraPaymentMethodHandler NewHandler(ISupraAddressStore store)
+    {
+        var rpc = new SupraRpcClient(
+            new FakeFactory(new HttpClient(new FakeHandler((_, _) => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"header":{"height":100}}""", Encoding.UTF8, "application/json")
+            }))),
+            new SupraRpcOptions("https://rpc.test", Oracle),
+            NullLogger<SupraRpcClient>.Instance);
+        return new SupraPaymentMethodHandler(new SupraNetwork(),
+            new SupraAddressPool(store, rpc, NullLogger<SupraAddressPool>.Instance));
+    }
+
+    private sealed class FakeStore(params SupraAddress[] available) : ISupraAddressStore
+    {
+        private readonly List<SupraAddress> _available = [..available];
+        private readonly Dictionary<(string StoreId, string InvoiceId), SupraAddress> _allocated = new();
+
+        public Task<SupraAddress?> FindByInvoiceAsync(string storeId, string invoiceId, CancellationToken ct)
+            => Task.FromResult(_allocated.GetValueOrDefault((storeId, invoiceId)));
+
+        public Task<SupraAddress?> TryAllocateAsync(string storeId, string invoiceId, long startBlockHeight, CancellationToken ct)
+        {
+            var address = _available.FirstOrDefault();
+            if (address is not null)
+            {
+                _available.Remove(address);
+                address.InvoiceId = invoiceId;
+                address.StartBlockHeight = startBlockHeight;
+                _allocated[(storeId, invoiceId)] = address;
+            }
+
+            return Task.FromResult(address);
+        }
+
+        public Task<int> CountFreeAsync(string storeId, CancellationToken ct) => Task.FromResult(_available.Count);
+
+        public Task<(int Imported, int Skipped)> ImportAsync(string storeId, IReadOnlyList<string> addresses, CancellationToken ct)
+            => Task.FromResult((0, 0));
+    }
+}
