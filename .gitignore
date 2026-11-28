@@ -452,3 +452,11 @@ $RECYCLE.BIN/
 !.vscode/tasks.json
 !.vscode/launch.json
 !.vscode/extensions.json
+# Supra plugin
+# SDD workspace (ledger, task briefs, reports, review packages)
+.superpowers/
+# Plugin packer output
+*.btcpay.json
+# Generated address pools and tool build output
+addresses.txt
+tools/dist/
