@@ -597,13 +597,15 @@ services.AddSingleton(provider =>
 **Files:**
 - Create: `src/BTCPayServer.Plugins.Supra/Payments/SupraPaymentLinkExtension.cs`
 - Create: `src/BTCPayServer.Plugins.Supra/Payments/SupraCheckoutModelExtension.cs`
+- Create: `src/BTCPayServer.Plugins.Supra/Services/SupraConfirmationPolicy.cs`
 - Modify: `src/BTCPayServer.Plugins.Supra/Plugin.cs`
 - Test: `tests/BTCPayServer.Plugins.Supra.Tests/SupraPaymentLinkExtensionTests.cs`
 
 **Interfaces:**
 - Consumes: `SupraPaymentData` (confirmaciones), `SupraNetwork`.
 - Produces: `SupraPaymentLinkExtension : IPaymentLinkExtension` (`GetPaymentLink` devuelve
-  `prompt.Destination`), `SupraCheckoutModelExtension : ICheckoutModelExtension`.
+  `prompt.Destination`), `SupraCheckoutModelExtension : ICheckoutModelExtension`, y
+  `SupraConfirmationPolicy.StatusFor(int confirmations, SpeedPolicy speedPolicy, int minConfirmations) : PaymentStatus`.
 
 - [ ] **Step 1: Escribir el test**
 
@@ -616,6 +618,14 @@ public void LinkIsTheAddress()
     var prompt = new PaymentPrompt { Destination = "0x" + new string('c', 64) };
     Assert.Equal(prompt.Destination, ext.GetPaymentLink(prompt, null));
 }
+
+[Theory]
+[InlineData(0, SpeedPolicy.MediumSpeed, 1, PaymentStatus.Processing)]
+[InlineData(1, SpeedPolicy.MediumSpeed, 1, PaymentStatus.Settled)]
+[InlineData(1, SpeedPolicy.HighSpeed, 1, PaymentStatus.Settled)]
+[InlineData(0, SpeedPolicy.HighSpeed, 1, PaymentStatus.Processing)]
+public void PolicyHonorsMinConfirmations(int conf, SpeedPolicy speed, int min, PaymentStatus expected)
+    => Assert.Equal(expected, SupraConfirmationPolicy.StatusFor(conf, speed, min));
 ```
 
 - [ ] **Step 2: Correr y ver que falla**
@@ -639,7 +649,6 @@ Registrar ambas en `Plugin.cs` con `ActivatorUtilities.CreateInstance` y los par
 
 **Files:**
 - Create: `src/BTCPayServer.Plugins.Supra/Services/SupraDepositMatcher.cs`
-- Create: `src/BTCPayServer.Plugins.Supra/Services/SupraConfirmationPolicy.cs`
 - Create: `src/BTCPayServer.Plugins.Supra/Services/SupraFeatureFlags.cs`
 - Create: `src/BTCPayServer.Plugins.Supra/Services/SupraPaymentPoller.cs`
 - Modify: `src/BTCPayServer.Plugins.Supra/Services/SupraRpcClient.cs` (agregar `GetDepositsAsync`)
@@ -652,7 +661,7 @@ Registrar ambas en `Plugin.cs` con `ActivatorUtilities.CreateInstance` y los par
   - `Task<string?> GetFeatureFlagsAsync(CancellationToken ct)` (hex de `data.features`, o `null`).
   - `SupraDepositMatcher.NewDeposits(IEnumerable<SupraDeposit> fetched, long startBlockHeight, IReadOnlySet<string> existingKeys) : IReadOnlyList<SupraDeposit>`
     (clave `${TxHash}:${Amount}`)
-  - `SupraConfirmationPolicy.StatusFor(int confirmations, SpeedPolicy speedPolicy, int minConfirmations) : PaymentStatus`
+  - Consume `SupraConfirmationPolicy.StatusFor(...)` (creada en Task 6).
   - `SupraFeatureFlags.SupraMigratedToFungibleAsset(string featuresHex) : bool` (bits 64/65).
 
 - [ ] **Step 1: Escribir los tests**
@@ -672,14 +681,6 @@ public void MatcherSkipsOldAndCountsOnce()
     Assert.Single(result);
     Assert.Equal("0xbb", result[0].TxHash);
 }
-
-[Theory]
-[InlineData(0, SpeedPolicy.MediumSpeed, 1, PaymentStatus.Processing)]
-[InlineData(1, SpeedPolicy.MediumSpeed, 1, PaymentStatus.Settled)]
-[InlineData(1, SpeedPolicy.HighSpeed, 1, PaymentStatus.Settled)]
-[InlineData(0, SpeedPolicy.HighSpeed, 1, PaymentStatus.Processing)]
-public void PolicyHonorsMinConfirmations(int conf, SpeedPolicy speed, int min, PaymentStatus expected)
-    => Assert.Equal(expected, SupraConfirmationPolicy.StatusFor(conf, speed, min));
 
 [Fact]
 public void FeatureFlagsDetectFaMigration()
