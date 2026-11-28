@@ -28,6 +28,10 @@ public class SupraAddressPool(ISupraAddressStore store, SupraRpcClient rpc, ILog
                 return address;
         }
 
+        // A concurrent first-time allocation for this invoice won the race; its row is ours now.
+        if (await store.FindByInvoiceAsync(storeId, invoiceId, ct) is { } winner)
+            return winner;
+
         throw new PaymentMethodUnavailableException("Supra: no quedan direcciones en el pool");
     }
 }
