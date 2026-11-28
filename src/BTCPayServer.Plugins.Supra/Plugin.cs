@@ -41,7 +41,7 @@ public class Plugin : BaseBTCPayServerPlugin
         services.AddSingleton(new SupraRpcOptions(rpcUrl, oracleModule));
         services.AddHttpClient("supra", c => c.Timeout = TimeSpan.FromSeconds(20));
         services.AddSingleton(sp => new SupraRpcClient(
-            sp.GetRequiredService<IHttpClientFactory>().CreateClient("supra"),
+            sp.GetRequiredService<IHttpClientFactory>(),
             sp.GetRequiredService<SupraRpcOptions>(),
             sp.GetRequiredService<ILogger<SupraRpcClient>>()));
 

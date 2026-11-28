@@ -11,7 +11,7 @@ public class SupraRpcClientTests
     private static readonly long NowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
     private static SupraRpcClient Client(Func<HttpRequestMessage, string, HttpResponseMessage> respond)
-        => new(new HttpClient(new FakeHandler(respond)),
+        => new(new FakeFactory(new HttpClient(new FakeHandler(respond))),
             new SupraRpcOptions("https://rpc.test", Oracle),
             NullLogger<SupraRpcClient>.Instance);
 
@@ -48,6 +48,27 @@ public class SupraRpcClientTests
     }
 
     [Fact]
+    public async Task GetSupraBtcAsync_ReturnsNullWhenResultIsMalformed()
+    {
+        var client = Client((_, _) => Json("""{"result":[]}"""));
+        Assert.Null(await client.GetSupraBtcAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task GetSupraBtcAsync_ReturnsNullWhenBodyIsNotJson()
+    {
+        var client = Client((_, _) => Json("not json"));
+        Assert.Null(await client.GetSupraBtcAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task GetSupraBtcAsync_ReturnsNullWhenTimestampIsOutOfRange()
+    {
+        var client = Client((_, _) => Json("""{"result":["116700000000000",18,"999999999999999","999999999999999"]}"""));
+        Assert.Null(await client.GetSupraBtcAsync(CancellationToken.None));
+    }
+
+    [Fact]
     public async Task GetBlockHeightAsync_ReadsHeaderHeight()
     {
         var client = Client((_, _) => Json("""{"header":{"height":60349632}}"""));
@@ -62,4 +83,9 @@ public class FakeHandler(Func<HttpRequestMessage, string, HttpResponseMessage> r
         var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
         return respond(request, body);
     }
+}
+
+public class FakeFactory(HttpClient client) : IHttpClientFactory
+{
+    public HttpClient CreateClient(string name) => client;
 }

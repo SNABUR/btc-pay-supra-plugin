@@ -10,11 +10,13 @@ using Microsoft.Extensions.Logging;
 
 namespace BTCPayServer.Plugins.Supra.Services;
 
-public class SupraRpcClient(HttpClient http, SupraRpcOptions options, ILogger<SupraRpcClient> logger)
+public class SupraRpcClient(IHttpClientFactory httpClientFactory, SupraRpcOptions options, ILogger<SupraRpcClient> logger)
 {
     private const int SupraUsdPair = 500;
     private const int BtcUsdPair = 0;
     private const decimal OracleDecimals = 1_000_000_000_000_000_000m;
+    private const long MinUnixMs = -62_135_596_800_000;  // 0001-01-01T00:00:00Z
+    private const long MaxUnixMs = 253_402_300_799_999;  // 9999-12-31T23:59:59.999Z
     private static readonly TimeSpan MaxPriceAge = TimeSpan.FromMinutes(5);
 
     public async Task<decimal?> GetSupraBtcAsync(CancellationToken ct)
@@ -23,13 +25,22 @@ public class SupraRpcClient(HttpClient http, SupraRpcOptions options, ILogger<Su
         var btcUsd = await GetPriceAsync(BtcUsdPair, ct);
         if (supraUsd is null or <= 0 || btcUsd is null or <= 0)
             return null;
-        return Math.Round(supraUsd.Value / btcUsd.Value, 18);
+        try
+        {
+            return Math.Round(supraUsd.Value / btcUsd.Value, 18);
+        }
+        catch (OverflowException ex)
+        {
+            logger.LogWarning(ex, "Supra oracle prices cannot be divided");
+            return null;
+        }
     }
 
     public async Task<long> GetBlockHeightAsync(CancellationToken ct)
     {
         try
         {
+            var http = httpClientFactory.CreateClient("supra");
             using var response = await http.GetAsync($"{BaseUrl}/rpc/v3/block", ct);
             if (!response.IsSuccessStatusCode)
             {
@@ -40,8 +51,9 @@ public class SupraRpcClient(HttpClient http, SupraRpcOptions options, ILogger<Su
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
             if (json.RootElement.TryGetProperty("header", out var header) &&
                 header.TryGetProperty("height", out var height) &&
-                height.ValueKind == JsonValueKind.Number)
-                return height.GetInt64();
+                height.ValueKind == JsonValueKind.Number &&
+                height.TryGetInt64(out var value))
+                return value;
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException && !ct.IsCancellationRequested)
         {
@@ -63,6 +75,7 @@ public class SupraRpcClient(HttpClient http, SupraRpcOptions options, ILogger<Su
                 type_arguments = Array.Empty<int>(),
                 arguments = new[] { pair }
             });
+            var http = httpClientFactory.CreateClient("supra");
             using var content = new StringContent(payload, Encoding.UTF8, "application/json");
             using var response = await http.PostAsync($"{BaseUrl}/rpc/v3/view", content, ct);
             if (!response.IsSuccessStatusCode)
@@ -82,6 +95,7 @@ public class SupraRpcClient(HttpClient http, SupraRpcOptions options, ILogger<Su
             var rawPrice = ReadDecimal(result[0]);
             var timestampMs = ReadLong(result[2]);
             if (rawPrice is null or <= 0 || timestampMs is null ||
+                timestampMs < MinUnixMs || timestampMs > MaxUnixMs ||
                 DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeMilliseconds(timestampMs.Value) > MaxPriceAge)
             {
                 logger.LogWarning("Supra oracle price for pair {Pair} is missing or stale", pair);
@@ -104,7 +118,7 @@ public class SupraRpcClient(HttpClient http, SupraRpcOptions options, ILogger<Su
         {
             JsonValueKind.String when decimal.TryParse(element.GetString(), NumberStyles.Float,
                 CultureInfo.InvariantCulture, out var value) => value,
-            JsonValueKind.Number => element.GetDecimal(),
+            JsonValueKind.Number when element.TryGetDecimal(out var value) => value,
             _ => null
         };
 
@@ -113,7 +127,7 @@ public class SupraRpcClient(HttpClient http, SupraRpcOptions options, ILogger<Su
         {
             JsonValueKind.String when long.TryParse(element.GetString(), NumberStyles.Integer,
                 CultureInfo.InvariantCulture, out var value) => value,
-            JsonValueKind.Number => element.GetInt64(),
+            JsonValueKind.Number when element.TryGetInt64(out var value) => value,
             _ => null
         };
 }
