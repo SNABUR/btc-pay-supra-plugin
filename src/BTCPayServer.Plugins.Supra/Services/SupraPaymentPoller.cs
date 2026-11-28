@@ -36,8 +36,21 @@ public class SupraPaymentPoller(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!await ShouldProcessDepositsAsync(stoppingToken))
+        try
+        {
+            if (!await ShouldProcessDepositsAsync(stoppingToken))
+                return;
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
             return;
+        }
+        catch (Exception ex)
+        {
+            // A bad RpcUrl or an unexpected failure here must not stop the host.
+            logger.LogError(ex, "Supra: startup feature flag check failed, deposit detection disabled");
+            return;
+        }
 
         var delay = Tick;
         while (!stoppingToken.IsCancellationRequested)
@@ -114,57 +127,70 @@ public class SupraPaymentPoller(
 
         foreach (var invoice in invoices)
         {
-            var prompt = invoice.GetPaymentPrompt(pmi);
-            if (prompt?.Details is null || handler.ParsePaymentPromptDetails(prompt.Details) is not SupraPaymentPromptDetails promptDetails)
-                continue;
-            if (promptDetails.StartBlockHeight == 0)
-                logger.LogWarning("Supra: invoice {InvoiceId} has no start height, watching all deposits for {Address}",
-                    invoice.Id, promptDetails.Address);
-
-            var minConfirmations = minConfirmationsByStore.GetValueOrDefault(invoice.StoreId, DefaultMinConfirmations);
-            var existingPayments = invoice.GetPayments(false).Where(p => p.PaymentMethodId == pmi).ToList();
-            var existingKeys = BuildExistingKeys(existingPayments, handler);
-
-            var fetched = await rpc.GetDepositsAsync(promptDetails.Address, ct);
-            foreach (var deposit in SupraDepositMatcher.NewDeposits(fetched, promptDetails.StartBlockHeight, existingKeys))
+            try
             {
-                var confirmations = Confirmations(height, deposit.BlockHeight);
-                var paymentData = new PaymentData
-                {
-                    Id = deposit.TxHash,
-                    Amount = deposit.Amount,
-                    Currency = prompt.Currency,
-                    Status = SupraConfirmationPolicy.StatusFor(confirmations, invoice.SpeedPolicy, minConfirmations),
-                    Created = DateTimeOffset.UtcNow,
-                    InvoiceDataId = invoice.Id
-                }.Set(invoice, handler, new SupraPaymentData(deposit.TxHash, deposit.BlockHeight, confirmations));
-
-                var payment = await paymentService.AddPayment(paymentData, new HashSet<string>(StringComparer.Ordinal) { deposit.TxHash });
-                if (payment is null)
-                {
-                    logger.LogWarning("Supra: deposit {TxHash} for invoice {InvoiceId} could not be added", deposit.TxHash, invoice.Id);
+                var prompt = invoice.GetPaymentPrompt(pmi);
+                if (prompt?.Details is null || handler.ParsePaymentPromptDetails(prompt.Details) is not SupraPaymentPromptDetails promptDetails)
                     continue;
+                if (promptDetails.StartBlockHeight == 0)
+                    logger.LogWarning("Supra: invoice {InvoiceId} has no start height, watching all deposits for {Address}",
+                        invoice.Id, promptDetails.Address);
+
+                var minConfirmations = minConfirmationsByStore.GetValueOrDefault(invoice.StoreId, DefaultMinConfirmations);
+                var existingPayments = invoice.GetPayments(false).Where(p => p.PaymentMethodId == pmi).ToList();
+                var existingKeys = BuildExistingKeys(existingPayments);
+
+                var fetched = await rpc.GetDepositsAsync(promptDetails.Address, ct);
+                foreach (var deposit in SupraDepositMatcher.NewDeposits(fetched, promptDetails.StartBlockHeight, existingKeys))
+                {
+                    var confirmations = Confirmations(height, deposit.BlockHeight);
+                    var paymentData = new PaymentData
+                    {
+                        Id = SupraDepositMatcher.Key(deposit),
+                        Amount = deposit.Amount,
+                        Currency = prompt.Currency,
+                        Status = SupraConfirmationPolicy.StatusFor(confirmations, invoice.SpeedPolicy, minConfirmations),
+                        Created = DateTimeOffset.UtcNow,
+                        InvoiceDataId = invoice.Id
+                    }.Set(invoice, handler, new SupraPaymentData(deposit.TxHash, deposit.BlockHeight, confirmations));
+
+                    var payment = await paymentService.AddPayment(paymentData, new HashSet<string>(StringComparer.Ordinal) { deposit.TxHash });
+                    if (payment is null)
+                    {
+                        logger.LogWarning("Supra: deposit {PaymentId} for invoice {InvoiceId} could not be added",
+                            paymentData.Id, invoice.Id);
+                        continue;
+                    }
+                    logger.LogInformation("Supra: invoice {InvoiceId} received {Amount} {Currency} in {PaymentId}",
+                        invoice.Id, payment.Value, payment.Currency, paymentData.Id);
+                    eventAggregator.Publish(new InvoiceEvent(invoice, InvoiceEvent.ReceivedPayment) { Payment = payment });
                 }
-                logger.LogInformation("Supra: invoice {InvoiceId} received {Amount} {Currency} in {TxHash}",
-                    invoice.Id, payment.Value, payment.Currency, deposit.TxHash);
-                eventAggregator.Publish(new InvoiceEvent(invoice, InvoiceEvent.ReceivedPayment) { Payment = payment });
-            }
 
-            foreach (var payment in existingPayments)
+                foreach (var payment in existingPayments)
+                {
+                    if (handler.ParsePaymentDetails(payment.Details) is not SupraPaymentData details)
+                        continue;
+                    var confirmations = Confirmations(height, details.BlockHeight);
+                    var status = SupraConfirmationPolicy.StatusFor(confirmations, invoice.SpeedPolicy, minConfirmations);
+                    // Keep confirmation counts current while the payment is still settling; a settled one no longer changes.
+                    if (status == payment.Status &&
+                        (status != PaymentStatus.Processing || confirmations == details.Confirmations))
+                        continue;
+                    payment.Status = status;
+                    payment.Details = JToken.FromObject(
+                        new SupraPaymentData(details.TxHash, details.BlockHeight, confirmations), handler.Serializer);
+                    paymentsToUpdate.Add(payment);
+                    invoiceIdsToNotify.Add(invoice.Id);
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                if (handler.ParsePaymentDetails(payment.Details) is not SupraPaymentData details)
-                    continue;
-                var confirmations = Confirmations(height, details.BlockHeight);
-                var status = SupraConfirmationPolicy.StatusFor(confirmations, invoice.SpeedPolicy, minConfirmations);
-                // Keep confirmation counts current while the payment is still settling; a settled one no longer changes.
-                if (status == payment.Status &&
-                    (status != PaymentStatus.Processing || confirmations == details.Confirmations))
-                    continue;
-                payment.Status = status;
-                payment.Details = JToken.FromObject(
-                    new SupraPaymentData(details.TxHash, details.BlockHeight, confirmations), handler.Serializer);
-                paymentsToUpdate.Add(payment);
-                invoiceIdsToNotify.Add(invoice.Id);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // One malformed prompt/payment blob must not kill detection for every invoice.
+                logger.LogError(ex, "Supra: could not process invoice {InvoiceId}, skipping it this tick", invoice.Id);
             }
         }
 
@@ -176,15 +202,12 @@ public class SupraPaymentPoller(
             eventAggregator.Publish(new InvoiceNeedUpdateEvent(invoiceId));
     }
 
-    private static HashSet<string> BuildExistingKeys(
-        IEnumerable<PaymentEntity> payments, IPaymentMethodHandler handler)
+    private static HashSet<string> BuildExistingKeys(IEnumerable<PaymentEntity> payments)
     {
+        // Payment.Id is SupraDepositMatcher.Key: ${TxHash}:${EventIndex}.
         var keys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var payment in payments)
-        {
-            if (handler.ParsePaymentDetails(payment.Details) is SupraPaymentData details)
-                keys.Add(SupraDepositMatcher.Key(details.TxHash, payment.Value));
-        }
+            keys.Add(payment.Id);
         return keys;
     }
 

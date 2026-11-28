@@ -14,20 +14,33 @@ public class SupraDepositTests
     {
         var fetched = new[]
         {
-            new SupraDeposit("0xaa", 99, 5m),   // anterior a la asignación
-            new SupraDeposit("0xbb", 101, 7m),
-            new SupraDeposit("0xbb", 101, 7m),  // misma tx y monto: duplicado
-            new SupraDeposit("0xcc", 102, 3m)
+            new SupraDeposit("0xaa", 99, 5m, 0),   // anterior a la asignación
+            new SupraDeposit("0xbb", 101, 7m, 0),
+            new SupraDeposit("0xbb", 101, 7m, 0),  // misma tx y evento: duplicado
+            new SupraDeposit("0xcc", 102, 3m, 0)
         };
-        var result = SupraDepositMatcher.NewDeposits(fetched, 100, new HashSet<string> { "0xcc:3" });
+        var result = SupraDepositMatcher.NewDeposits(fetched, 100, new HashSet<string> { "0xcc:0" });
         Assert.Single(result);
         Assert.Equal("0xbb", result[0].TxHash);
     }
 
     [Fact]
+    public void MatcherKeepsTwoDepositsFromTheSameTransaction()
+    {
+        var fetched = new[]
+        {
+            new SupraDeposit("0xdd", 100, 7m, 0),
+            new SupraDeposit("0xdd", 100, 7m, 1)
+        };
+        var result = SupraDepositMatcher.NewDeposits(fetched, 100, new HashSet<string>());
+        Assert.Equal(2, result.Count);
+        Assert.NotEqual(SupraDepositMatcher.Key(result[0]), SupraDepositMatcher.Key(result[1]));
+    }
+
+    [Fact]
     public void MatcherWithoutStartHeightWatchesAll()
     {
-        var fetched = new[] { new SupraDeposit("0xaa", 1, 5m) };
+        var fetched = new[] { new SupraDeposit("0xaa", 1, 5m, 0) };
         Assert.Single(SupraDepositMatcher.NewDeposits(fetched, 0, new HashSet<string>()));
     }
 
@@ -66,6 +79,8 @@ public class SupraDepositTests
               { "type": "0x1::coin::CoinDeposit",
                 "data": { "account": "0xabc", "amount": "700000000", "coin_type": "0x1::supra_coin::SupraCoin" } },
               { "type": "0x1::coin::CoinDeposit",
+                "data": { "account": "0xabc", "amount": "700000000", "coin_type": "0x1::supra_coin::SupraCoin" } },
+              { "type": "0x1::coin::CoinDeposit",
                 "data": { "account": "0xdef", "amount": "900000000", "coin_type": "0x1::supra_coin::SupraCoin" } },
               { "type": "0x1::coin::CoinDeposit",
                 "data": { "account": "0xabc", "amount": "100000000", "coin_type": "0x2::other::Other" } }
@@ -83,10 +98,15 @@ public class SupraDepositTests
 
         var deposits = await client.GetDepositsAsync(address, CancellationToken.None);
 
-        var deposit = Assert.Single(deposits);
-        Assert.Equal("0x11", deposit.TxHash);
-        Assert.Equal(500, deposit.BlockHeight);
-        Assert.Equal(7m, deposit.Amount);
+        Assert.Equal(2, deposits.Count);
+        Assert.All(deposits, deposit =>
+        {
+            Assert.Equal("0x11", deposit.TxHash);
+            Assert.Equal(500, deposit.BlockHeight);
+            Assert.Equal(7m, deposit.Amount);
+        });
+        Assert.Equal(new[] { 0, 1 }, deposits.Select(d => d.EventIndex));
+        Assert.NotEqual(SupraDepositMatcher.Key(deposits[0]), SupraDepositMatcher.Key(deposits[1]));
     }
 
     [Fact]

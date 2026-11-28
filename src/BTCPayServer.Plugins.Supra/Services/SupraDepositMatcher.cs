@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 
 namespace BTCPayServer.Plugins.Supra.Services;
 
@@ -19,13 +18,12 @@ public static class SupraDepositMatcher
         {
             if (startBlockHeight != 0 && deposit.BlockHeight < startBlockHeight)
                 continue;
-            if (seen.Add(Key(deposit.TxHash, deposit.Amount)))
+            if (seen.Add(Key(deposit)))
                 result.Add(deposit);
         }
         return result;
     }
 
-    // 8 decimals is the chain's divisibility; canonical form keeps keys stable across decimal scales.
-    public static string Key(string txHash, decimal amount)
-        => $"{txHash}:{amount.ToString("0.########", CultureInfo.InvariantCulture)}";
+    /// <summary>Stable payment id and dedupe key; a transaction can deposit more than once.</summary>
+    public static string Key(SupraDeposit deposit) => $"{deposit.TxHash}:{deposit.EventIndex}";
 }

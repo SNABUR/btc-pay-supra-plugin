@@ -115,15 +115,19 @@ public class SupraRpcClient(IHttpClientFactory httpClientFactory, SupraRpcOption
                     events.ValueKind != JsonValueKind.Array)
                     continue;
 
+                var eventIndex = 0;
                 foreach (var moveEvent in events.EnumerateArray())
                 {
                     if (!IsDepositFor(moveEvent, address, out var amountElement))
                         continue;
+                    // Order among matching deposit events of this transaction; the tx list is immutable.
+                    var index = eventIndex++;
                     var rawAmount = ReadDecimal(amountElement);
                     // A CoinDeposit above zero is a transfer; the chain also emits zero-value deposits.
                     if (rawAmount is null or <= 0)
                         continue;
-                    deposits.Add(new SupraDeposit(hash.GetString()!, blockHeight, rawAmount.Value / 100_000_000m));
+                    deposits.Add(new SupraDeposit(hash.GetString()!, blockHeight,
+                        rawAmount.Value / 100_000_000m, index));
                 }
             }
 
