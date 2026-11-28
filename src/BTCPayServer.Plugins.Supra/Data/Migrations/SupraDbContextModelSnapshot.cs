@@ -54,6 +54,10 @@ namespace BTCPayServer.Plugins.Supra.Data.Migrations
                     b.HasIndex("StoreId", "Address")
                         .IsUnique();
 
+                    b.HasIndex("StoreId", "InvoiceId")
+                        .IsUnique()
+                        .HasFilter("\"InvoiceId\" IS NOT NULL");
+
                     b.ToTable("Addresses", "SupraPlugin");
                 });
 

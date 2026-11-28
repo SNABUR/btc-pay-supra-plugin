@@ -9,7 +9,7 @@ namespace BTCPayServer.Plugins.Supra.Data.Migrations
 {
     /// <inheritdoc />
     [DbContext(typeof(SupraDbContext))]
-    [Migration("20261128172000_InitialCreate")]
+    [Migration("20261128172513_InitialCreate")]
     public partial class InitialCreate : Migration
     {
         /// <inheritdoc />
@@ -57,6 +57,14 @@ namespace BTCPayServer.Plugins.Supra.Data.Migrations
                 table: "Addresses",
                 columns: new[] { "StoreId", "Address" },
                 unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Addresses_StoreId_InvoiceId",
+                schema: "SupraPlugin",
+                table: "Addresses",
+                columns: new[] { "StoreId", "InvoiceId" },
+                unique: true,
+                filter: "\"InvoiceId\" IS NOT NULL");
         }
     }
 }
