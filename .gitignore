@@ -460,3 +460,4 @@ $RECYCLE.BIN/
 # Generated address pools and tool build output
 addresses.txt
 tools/dist/
+plugin-artifacts/
