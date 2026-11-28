@@ -1,0 +1,120 @@
+@using BTCPayServer.Abstractions.Models
+@model BTCPayServer.Plugins.Supra.ViewModels.SupraSettingsViewModel
+
+@{
+    ViewData.SetLayoutModel(new LayoutModel("SupraSettings", "SUPRA Settings").SetCategory(WellKnownCategories.Store));
+    Layout = "_Layout";
+}
+
+<partial name="_StatusMessage" />
+
+<div class="row">
+    <div class="col-md-8">
+        @if (!ViewContext.ModelState.IsValid)
+        {
+            <div asp-validation-summary="All" class="text-danger"></div>
+        }
+
+        <div class="card mb-4">
+            <h3 class="card-title p-2">Address pool</h3>
+            <div class="card-body">
+                <ul class="list-group list-group-flush">
+                    <li class="list-group-item d-flex justify-content-between">
+                        <span>Free addresses</span>
+                        <strong>@Model.FreeAddresses</strong>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between">
+                        <span>Used addresses</span>
+                        <strong>@Model.UsedAddresses</strong>
+                    </li>
+                </ul>
+                @if (Model.LowPoolWarning)
+                {
+                    <div class="alert alert-warning mt-3 mb-0" role="alert">
+                        <vc:icon symbol="warning" />
+                        @if (Model.TotalAddresses == 0)
+                        {
+                            <span>No SUPRA addresses have been imported. Payments cannot be received until you import some.</span>
+                        }
+                        else
+                        {
+                            <span>Only @Model.FreeAddresses of @Model.TotalAddresses addresses are free. Import more addresses to keep accepting payments.</span>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+
+        <form method="post" asp-area="Supra" asp-controller="SupraStore" asp-action="Settings"
+              asp-route-storeId="@Context.GetRouteValue("storeId")">
+            <div class="card mb-4">
+                <h3 class="card-title p-2">Settings</h3>
+                <div class="card-body">
+                    <div class="form-group d-flex align-items-center">
+                        <input asp-for="Enabled" type="checkbox" class="btcpay-toggle me-3" />
+                        <label asp-for="Enabled" class="form-check-label"></label>
+                    </div>
+                    <div class="form-group">
+                        <label asp-for="MinConfirmations" class="form-label"></label>
+                        <input asp-for="MinConfirmations" type="number" min="1" class="form-control w-auto" />
+                        <span asp-validation-for="MinConfirmations" class="text-danger"></span>
+                        <p class="info-note">An invoice settles once its payment has this many confirmations.</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card mb-4">
+                <h3 class="card-title p-2">Import addresses</h3>
+                <div class="card-body">
+                    <div class="form-group">
+                        <label asp-for="Addresses" class="form-label"></label>
+                        <textarea asp-for="Addresses" class="form-control font-monospace" rows="8"
+                                  placeholder="0x..."></textarea>
+                        <span asp-validation-for="Addresses" class="text-danger"></span>
+                        <p class="info-note">One address per line. Addresses already in the pool are skipped.</p>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Save</button>
+                </div>
+            </div>
+        </form>
+
+        <div class="card">
+            <h3 class="card-title p-2">Last 10 allocated addresses</h3>
+            <div class="card-body">
+                @if (Model.RecentAddresses.Count == 0)
+                {
+                    <p class="mb-0">No address has been allocated to an invoice yet.</p>
+                }
+                else
+                {
+                    <table class="table table-sm mb-0">
+                        <thead>
+                        <tr>
+                            <th>Address</th>
+                            <th>Invoice</th>
+                            <th>Allocated</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        @foreach (var address in Model.RecentAddresses)
+                        {
+                            <tr>
+                                <td class="text-break font-monospace">@address.Address</td>
+                                <td>
+                                    <a asp-area="" asp-controller="UIInvoice" asp-action="Invoice"
+                                       asp-route-invoiceId="@address.InvoiceId" class="text-break">@address.InvoiceId</a>
+                                </td>
+                                <td>@address.AllocatedAt.ToLocalTime().ToString("g")</td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@section PageFootContent {
+    <partial name="_ValidationScriptsPartial" />
+}

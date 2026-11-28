@@ -1,0 +1,6 @@
+@using BTCPayServer.Client
+@model BTCPayServer.Components.MainNav.MainNavViewModel
+
+<li class="nav-item nav-item-sub" permission="@Policies.CanModifyStoreSettings">
+    <a layout-menu-item="SupraSettings" asp-area="Supra" asp-controller="SupraStore" asp-action="Settings" asp-route-storeId="@Model.Store.Id">SUPRA</a>
+</li>

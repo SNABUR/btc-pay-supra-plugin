@@ -52,6 +52,7 @@ public class Plugin : BaseBTCPayServerPlugin
         services.AddPluginDbContext<SupraDbContext>();
         services.AddSingleton<ISupraAddressStore, EfSupraAddressStore>();
         services.AddSingleton<SupraAddressPool>();
+        services.AddUIExtension("store-nav", "/Views/Supra/StoreNavSupraExtension.cshtml");
 
         var network = new SupraNetwork();
         var pmi = PaymentTypes.CHAIN.GetPaymentMethodId(network.CryptoCode);
