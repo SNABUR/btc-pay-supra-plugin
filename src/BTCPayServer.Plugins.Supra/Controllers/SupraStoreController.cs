@@ -36,7 +36,6 @@ public class SupraStoreController(
                 .FirstOrDefaultAsync(s => s.StoreId == storeId, cancellationToken);
             if (settings is not null)
             {
-                model.Enabled = settings.Enabled;
                 model.MinConfirmations = settings.MinConfirmations;
             }
         }
@@ -82,7 +81,6 @@ public class SupraStoreController(
                 db.Settings.Add(settings);
             }
 
-            settings.Enabled = model.Enabled;
             settings.MinConfirmations = model.MinConfirmations;
             settings.UpdatedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync(cancellationToken);

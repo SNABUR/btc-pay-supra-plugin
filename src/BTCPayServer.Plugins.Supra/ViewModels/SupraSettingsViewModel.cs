@@ -9,9 +9,6 @@ namespace BTCPayServer.Plugins.Supra.ViewModels;
 
 public class SupraSettingsViewModel
 {
-    [Display(Name = "Enable SUPRA payments")]
-    public bool Enabled { get; set; }
-
     [Display(Name = "Minimum confirmations")]
     [Range(1, int.MaxValue, ErrorMessage = "Minimum confirmations must be at least 1.")]
     public int MinConfirmations { get; set; } = 1;

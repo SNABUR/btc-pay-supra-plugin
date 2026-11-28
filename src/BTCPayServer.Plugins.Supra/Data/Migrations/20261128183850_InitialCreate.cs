@@ -9,7 +9,7 @@ namespace BTCPayServer.Plugins.Supra.Data.Migrations
 {
     /// <inheritdoc />
     [DbContext(typeof(SupraDbContext))]
-    [Migration("20261128172513_InitialCreate")]
+    [Migration("20261128183850_InitialCreate")]
     public partial class InitialCreate : Migration
     {
         /// <inheritdoc />
@@ -42,7 +42,6 @@ namespace BTCPayServer.Plugins.Supra.Data.Migrations
                 columns: table => new
                 {
                     StoreId = table.Column<string>(type: "text", nullable: false),
-                    Enabled = table.Column<bool>(type: "boolean", nullable: false),
                     MinConfirmations = table.Column<int>(type: "integer", nullable: false),
                     UpdatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
                 },

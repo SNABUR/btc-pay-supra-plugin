@@ -66,9 +66,6 @@ namespace BTCPayServer.Plugins.Supra.Data.Migrations
                     b.Property<string>("StoreId")
                         .HasColumnType("text");
 
-                    b.Property<bool>("Enabled")
-                        .HasColumnType("boolean");
-
                     b.Property<int>("MinConfirmations")
                         .HasColumnType("integer");
 
