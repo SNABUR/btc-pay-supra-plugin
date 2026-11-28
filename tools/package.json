@@ -4,6 +4,9 @@
   "private": true,
   "description": "Generate SUPRA addresses for the BTCPay Server plugin address pool",
   "license": "MIT",
+  "engines": {
+    "node": ">=20.19"
+  },
   "scripts": {
     "selftest": "tsx generate-addresses.ts --selftest"
   },
