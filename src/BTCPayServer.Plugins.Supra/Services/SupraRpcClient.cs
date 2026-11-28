@@ -1,4 +1,7 @@
+#nullable enable
+
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Net;
 using System.Net.Http;
@@ -9,6 +12,8 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 
 namespace BTCPayServer.Plugins.Supra.Services;
+
+public class SupraRateLimitedException() : Exception("Supra RPC rate limited (429)");
 
 public class SupraRpcClient(IHttpClientFactory httpClientFactory, SupraRpcOptions options, ILogger<SupraRpcClient> logger)
 {
@@ -49,8 +54,14 @@ public class SupraRpcClient(IHttpClientFactory httpClientFactory, SupraRpcOption
             }
 
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
-            if (json.RootElement.TryGetProperty("header", out var header) &&
-                header.TryGetProperty("height", out var height) &&
+            if (json.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                logger.LogWarning("Supra RPC block response is not an object");
+                return 0;
+            }
+
+            if (TryGetProperty(json.RootElement, "header", out var header) &&
+                TryGetProperty(header, "height", out var height) &&
                 height.ValueKind == JsonValueKind.Number &&
                 height.TryGetInt64(out var value))
                 return value;
@@ -63,6 +74,116 @@ public class SupraRpcClient(IHttpClientFactory httpClientFactory, SupraRpcOption
 
         logger.LogWarning("Supra RPC block response has no header.height");
         return 0;
+    }
+
+    public async Task<IReadOnlyList<SupraDeposit>> GetDepositsAsync(string address, CancellationToken ct)
+    {
+        try
+        {
+            var http = httpClientFactory.CreateClient("supra");
+            using var response = await http.GetAsync(
+                $"{BaseUrl}/rpc/v4/accounts/{address}/coin_transactions?count=20&ascending=false", ct);
+            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                throw new SupraRateLimitedException();
+            if (!response.IsSuccessStatusCode)
+            {
+                logger.LogWarning("Supra RPC coin transactions for {Address} failed with {StatusCode}", address, response.StatusCode);
+                return Array.Empty<SupraDeposit>();
+            }
+
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+            if (json.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                logger.LogWarning("Supra RPC coin transactions response for {Address} is not an array", address);
+                return Array.Empty<SupraDeposit>();
+            }
+
+            var deposits = new List<SupraDeposit>();
+            foreach (var tx in json.RootElement.EnumerateArray())
+            {
+                if (tx.ValueKind != JsonValueKind.Object ||
+                    !TryGetProperty(tx, "status", out var status) ||
+                    status.ValueKind != JsonValueKind.String || status.GetString() != "Success" ||
+                    !TryGetProperty(tx, "hash", out var hash) ||
+                    hash.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(hash.GetString()) ||
+                    !TryGetProperty(tx, "block_header", out var blockHeader) ||
+                    !TryGetProperty(blockHeader, "height", out var heightElement) ||
+                    heightElement.ValueKind != JsonValueKind.Number || !heightElement.TryGetInt64(out var blockHeight) ||
+                    !TryGetProperty(tx, "output", out var output) ||
+                    !TryGetProperty(output, "Move", out var move) ||
+                    !TryGetProperty(move, "events", out var events) ||
+                    events.ValueKind != JsonValueKind.Array)
+                    continue;
+
+                foreach (var moveEvent in events.EnumerateArray())
+                {
+                    if (!IsDepositFor(moveEvent, address, out var amountElement))
+                        continue;
+                    var rawAmount = ReadDecimal(amountElement);
+                    // A CoinDeposit above zero is a transfer; the chain also emits zero-value deposits.
+                    if (rawAmount is null or <= 0)
+                        continue;
+                    deposits.Add(new SupraDeposit(hash.GetString()!, blockHeight, rawAmount.Value / 100_000_000m));
+                }
+            }
+
+            return deposits;
+        }
+        catch (SupraRateLimitedException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Supra RPC coin transactions for {Address} failed", address);
+            return Array.Empty<SupraDeposit>();
+        }
+    }
+
+    public async Task<string?> GetFeatureFlagsAsync(CancellationToken ct)
+    {
+        try
+        {
+            var http = httpClientFactory.CreateClient("supra");
+            using var response = await http.GetAsync($"{BaseUrl}/rpc/v3/accounts/0x1/resources/0x1::features::Features", ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                logger.LogWarning("Supra RPC feature flags request failed with {StatusCode}", response.StatusCode);
+                return null;
+            }
+
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+            if (TryGetProperty(json.RootElement, "data", out var data) &&
+                TryGetProperty(data, "features", out var features) &&
+                features.ValueKind == JsonValueKind.String)
+                return features.GetString();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Supra RPC feature flags request failed");
+            return null;
+        }
+
+        logger.LogWarning("Supra RPC feature flags response has no data.features");
+        return null;
+    }
+
+    private static bool IsDepositFor(JsonElement moveEvent, string address, out JsonElement amount)
+    {
+        amount = default;
+        if (moveEvent.ValueKind != JsonValueKind.Object ||
+            !TryGetProperty(moveEvent, "type", out var type) ||
+            type.ValueKind != JsonValueKind.String || type.GetString() != "0x1::coin::CoinDeposit" ||
+            !TryGetProperty(moveEvent, "data", out var data) ||
+            !TryGetProperty(data, "account", out var account) ||
+            account.ValueKind != JsonValueKind.String ||
+            !string.Equals(account.GetString(), address, StringComparison.OrdinalIgnoreCase) ||
+            !TryGetProperty(data, "coin_type", out var coinType) ||
+            coinType.ValueKind != JsonValueKind.String || coinType.GetString() != "0x1::supra_coin::SupraCoin" ||
+            !TryGetProperty(data, "amount", out var amountValue))
+            return false;
+        amount = amountValue;
+        return true;
     }
 
     private async Task<decimal?> GetPriceAsync(int pair, CancellationToken ct)
@@ -85,7 +206,7 @@ public class SupraRpcClient(IHttpClientFactory httpClientFactory, SupraRpcOption
             }
 
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
-            if (!json.RootElement.TryGetProperty("result", out var result) ||
+            if (!TryGetProperty(json.RootElement, "result", out var result) ||
                 result.ValueKind != JsonValueKind.Array || result.GetArrayLength() < 3)
             {
                 logger.LogWarning("Supra RPC price response for pair {Pair} has unexpected shape", pair);
@@ -112,6 +233,12 @@ public class SupraRpcClient(IHttpClientFactory httpClientFactory, SupraRpcOption
     }
 
     private string BaseUrl => options.RpcUrl.TrimEnd('/');
+
+    private static bool TryGetProperty(JsonElement element, string name, out JsonElement value)
+    {
+        value = default;
+        return element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out value);
+    }
 
     private static decimal? ReadDecimal(JsonElement element)
         => element.ValueKind switch

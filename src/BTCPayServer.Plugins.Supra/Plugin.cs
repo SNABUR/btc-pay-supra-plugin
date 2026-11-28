@@ -65,6 +65,8 @@ public class Plugin : BaseBTCPayServerPlugin
         services.AddSingleton(provider =>
             (ICheckoutModelExtension)ActivatorUtilities.CreateInstance(
                 provider, typeof(SupraCheckoutModelExtension), network, pmi));
+        services.AddHostedService(provider =>
+            ActivatorUtilities.CreateInstance<SupraPaymentPoller>(provider, pmi));
         services.AddBTCPayNetwork(network)
             .AddTransactionLinkProvider(pmi, new DefaultTransactionLinkProvider(
                 chainName == ChainName.Mainnet
