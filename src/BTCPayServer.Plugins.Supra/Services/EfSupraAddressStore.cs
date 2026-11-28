@@ -13,6 +13,14 @@ namespace BTCPayServer.Plugins.Supra.Services;
 
 public class EfSupraAddressStore(IDbContextFactory<SupraDbContext> contextFactory) : ISupraAddressStore
 {
+    public async Task<SupraAddress?> FindByInvoiceAsync(string storeId, string invoiceId, CancellationToken ct)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(ct);
+        return await context.Addresses
+            .AsNoTracking()
+            .FirstOrDefaultAsync(a => a.StoreId == storeId && a.InvoiceId == invoiceId, ct);
+    }
+
     public async Task<SupraAddress?> TryAllocateAsync(string storeId, string invoiceId, long startBlockHeight, CancellationToken ct)
     {
         await using var context = await contextFactory.CreateDbContextAsync(ct);

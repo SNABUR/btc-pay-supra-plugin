@@ -12,6 +12,11 @@ public class SupraAddressPool(ISupraAddressStore store, SupraRpcClient rpc, ILog
 
     public async Task<SupraAddress> AllocateAsync(string storeId, string invoiceId, CancellationToken ct)
     {
+        // ConfigurePrompt can run again for an existing invoice; reuse its address instead of burning another.
+        var existing = await store.FindByInvoiceAsync(storeId, invoiceId, ct);
+        if (existing is not null)
+            return existing;
+
         var height = await rpc.GetBlockHeightAsync(ct);
         if (height == 0)
             logger.LogWarning("Supra: could not read block height, watching payments from height 0");
