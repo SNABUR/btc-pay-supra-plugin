@@ -1,0 +1,193 @@
+@model BTCPayServer.Plugins.Supra.ViewModels.SupraPayViewModel
+@{
+    Layout = null;
+    var payable = Model.State == "payable";
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Pay @Model.Amount SUPRA</title>
+    <style>
+        :root { --brand: #E11D48; --ink: #0f172a; --muted: #64748b; --line: #e2e8f0; }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+            padding: 1.25rem; background: #f8fafc; color: var(--ink);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+        .card {
+            width: 100%; max-width: 420px; background: #fff; border: 1px solid var(--line);
+            border-radius: 16px; padding: 1.5rem; box-shadow: 0 6px 24px rgba(15, 23, 42, .06);
+        }
+        .brand { display: flex; align-items: center; gap: .5rem; font-size: .8rem; color: var(--muted); }
+        .brand img { width: 22px; height: 22px; }
+        .amount { font-size: 1.9rem; font-weight: 700; margin: 1rem 0 .1rem; word-break: break-all; }
+        .fiat { color: var(--muted); font-size: .9rem; }
+        .field { margin-top: 1.1rem; }
+        .label { font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+        .address {
+            margin-top: .35rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: .78rem; word-break: break-all; background: #f1f5f9;
+            border-radius: 10px; padding: .6rem .7rem; display: flex; gap: .5rem; align-items: flex-start;
+        }
+        .address span { flex: 1; }
+        button { font: inherit; cursor: pointer; border: 0; border-radius: 999px; }
+        .copy { background: #e2e8f0; color: var(--ink); font-size: .72rem; padding: .3rem .6rem; white-space: nowrap; }
+        .primary {
+            width: 100%; margin-top: 1.4rem; padding: .8rem 1rem; background: var(--brand); color: #fff;
+            font-weight: 600; font-size: .95rem;
+        }
+        .primary[disabled] { opacity: .55; cursor: default; }
+        .secondary {
+            display: block; width: 100%; margin-top: .6rem; padding: .75rem 1rem; text-align: center;
+            background: #f1f5f9; color: var(--ink); text-decoration: none; border-radius: 999px;
+            font-weight: 600; font-size: .9rem;
+        }
+        .hint { margin-top: .9rem; font-size: .78rem; color: var(--muted); line-height: 1.45; }
+        .msg { margin-top: .9rem; font-size: .85rem; line-height: 1.45; }
+        .msg.err { color: #b91c1c; }
+        .msg.ok { color: #047857; }
+        .msg a { color: var(--brand); }
+        .done { font-size: 1.1rem; font-weight: 600; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+<div class="card">
+    <div class="brand">
+        <img src="~/Resources/supra.svg?v=2" alt="" />
+        <span>spikey.shop</span>
+    </div>
+
+    <div class="amount">@Model.Amount SUPRA</div>
+    <div class="fiat">@Model.Fiat</div>
+
+    <div class="field">
+        <div class="label">Address</div>
+        <div class="address">
+            <span id="addr">@Model.Address</span>
+            <button class="copy" id="copy" type="button">Copy</button>
+        </div>
+    </div>
+
+    @if (payable)
+    {
+        <button class="primary" id="pay" type="button"
+                data-address="@Model.Address"
+                data-value="@Model.AmountBaseUnits"
+                data-amount="@Model.Amount"
+                data-chain="@Model.ChainId"
+                data-invoice-url="@Model.InvoiceUrl"
+                data-page-url="@Model.PageUrl"
+                data-tx-url="@(Model.ChainId == "8" ? "https://suprascan.io/txn/" : "https://testnet.suprascan.io/txn/")">
+            Connect StarKey
+        </button>
+        <div class="hint" id="hint">
+            Send exactly @Model.Amount SUPRA from your own wallet if you prefer.
+        </div>
+        <div class="msg" id="msg"></div>
+    }
+    else
+    {
+        <div class="done" style="margin-top:1.2rem">
+            @(Model.State == "settled" ? "This invoice is already paid." : "This invoice has expired.")
+        </div>
+        <a class="secondary" href="@Model.InvoiceUrl">View invoice</a>
+    }
+</div>
+
+<script>
+    (function () {
+        var btn = document.getElementById('pay');
+        var msg = document.getElementById('msg');
+        var hint = document.getElementById('hint');
+        var copy = document.getElementById('copy');
+
+        copy.addEventListener('click', function () {
+            navigator.clipboard?.writeText(document.getElementById('addr').textContent.trim())
+                .then(function () { copy.textContent = 'Copied'; })
+                .catch(function () { copy.textContent = 'Select it'; });
+        });
+
+        if (!btn) return;
+
+        var cfg = {
+            address: btn.dataset.address,
+            value: btn.dataset.value,
+            amount: btn.dataset.amount,
+            chain: btn.dataset.chain,
+            invoiceUrl: btn.dataset.invoiceUrl,
+            pageUrl: btn.dataset.pageUrl,
+            txUrl: btn.dataset.txUrl
+        };
+
+        function provider() { return window.starkey && window.starkey.supra; }
+        function say(text, kind) { msg.textContent = text; msg.className = 'msg ' + (kind || ''); }
+
+        // Outside StarKey there is no provider; offer the documented mobile deep link instead.
+        if (!provider()) {
+            btn.classList.add('hidden');
+            var open = document.createElement('a');
+            open.className = 'secondary';
+            open.textContent = 'Open in StarKey';
+            open.href = 'https://starkey.app/dApps?url=' + encodeURIComponent(cfg.pageUrl);
+            var install = document.createElement('div');
+            install.className = 'hint';
+            install.textContent = 'On a computer, install the StarKey extension, then reload this page.';
+            btn.parentNode.insertBefore(open, hint);
+            btn.parentNode.insertBefore(install, hint);
+            return;
+        }
+
+        var account = null;
+        btn.addEventListener('click', async function () {
+            var p = provider();
+            btn.disabled = true;
+            try {
+                if (!account) {
+                    var accounts = await p.connect();
+                    // connect() resolves null (not a rejection) when the user cancels.
+                    if (!accounts || !accounts.length) { say('Connection cancelled.'); return; }
+                    account = accounts[0];
+                    btn.textContent = 'Pay ' + cfg.amount + ' SUPRA';
+                    say('Connected: ' + account.slice(0, 6) + '…' + account.slice(-4));
+                    btn.disabled = false;
+                    return;
+                }
+
+                say('Confirm the transaction in StarKey…');
+                var hash = await p.sendTransaction({
+                    from: account,
+                    to: cfg.address,
+                    value: cfg.value,
+                    chainId: cfg.chain,
+                    options: { waitForTransaction: false }
+                });
+                btn.classList.add('hidden');
+                hint.classList.add('hidden');
+                var link = document.createElement('a');
+                link.href = cfg.txUrl + hash;
+                link.target = '_blank';
+                link.rel = 'noopener';
+                link.textContent = 'View transaction';
+                msg.className = 'msg ok';
+                msg.textContent = 'Payment sent. ';
+                msg.appendChild(link);
+                var back = document.createElement('a');
+                back.className = 'secondary';
+                back.href = cfg.invoiceUrl;
+                back.textContent = 'Back to invoice';
+                msg.parentNode.appendChild(back);
+            } catch (e) {
+                say(e && e.message ? e.message : 'The wallet rejected the transaction.', 'err');
+            } finally {
+                if (!btn.classList.contains('hidden')) btn.disabled = false;
+            }
+        });
+    })();
+</script>
+</body>
+</html>

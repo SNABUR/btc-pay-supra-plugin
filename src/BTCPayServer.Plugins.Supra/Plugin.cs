@@ -19,7 +19,7 @@ namespace BTCPayServer.Plugins.Supra;
 
 public class Plugin : BaseBTCPayServerPlugin
 {
-    public override System.Version Version => new(1, 0, 5);
+    public override System.Version Version => new(1, 0, 7);
 
     public override IBTCPayServerPlugin.PluginDependency[] Dependencies { get; } =
     {

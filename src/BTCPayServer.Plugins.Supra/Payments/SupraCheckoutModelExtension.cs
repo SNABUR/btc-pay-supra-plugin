@@ -29,8 +29,13 @@ public class SupraCheckoutModelExtension : ICheckoutModelExtension
     public void ModifyCheckoutModel(CheckoutModelContext context)
     {
         context.Model.CheckoutBodyComponentName = BitcoinCheckoutModelExtension.CheckoutBodyComponentName;
-        // The link is a bare address, so "Pay in wallet" would only navigate to a 404.
-        context.Model.ShowPayInWalletButton = false;
+
+        // The QR is the bare address (the only thing every wallet understands). SUPRA has no payment
+        // URI, so the native "Pay in wallet" button opens our StarKey helper page instead.
+        // Relative on purpose: it follows whatever host the checkout was opened on.
+        context.Model.InvoiceBitcoinUrlQR =
+            _paymentLinkExtension.GetPaymentLink(context.Prompt, context.UrlHelper) ?? "";
+        context.Model.InvoiceBitcoinUrl = $"{context.Model.RootPath}supra/pay/{context.InvoiceEntity.Id}";
 
         var payment = context.InvoiceEntity.GetPayments(true)
             .Where(p => p.PaymentMethodId == PaymentMethodId)
@@ -41,8 +46,5 @@ public class SupraCheckoutModelExtension : ICheckoutModelExtension
             context.Model.RequiredConfirmations = SupraConfirmationPolicy.RequiredConfirmations(
                 context.InvoiceEntity.SpeedPolicy, data.MinConfirmations > 0 ? data.MinConfirmations : 1);
         }
-
-        context.Model.InvoiceBitcoinUrl = context.Model.InvoiceBitcoinUrlQR =
-            _paymentLinkExtension.GetPaymentLink(context.Prompt, context.UrlHelper) ?? "";
     }
 }
