@@ -24,7 +24,6 @@ public class EfSupraAddressStore(IDbContextFactory<SupraDbContext> contextFactor
     public async Task<SupraAddress?> TryAllocateAsync(string storeId, string invoiceId, long startBlockHeight, CancellationToken ct)
     {
         await using var context = await contextFactory.CreateDbContextAsync(ct);
-        await using var transaction = await context.Database.BeginTransactionAsync(ct);
         var address = await context.Addresses
             .OrderBy(a => a.Id)
             .FirstOrDefaultAsync(a => a.StoreId == storeId && a.InvoiceId == null, ct);
@@ -36,8 +35,8 @@ public class EfSupraAddressStore(IDbContextFactory<SupraDbContext> contextFactor
         address.AllocatedAt = DateTimeOffset.UtcNow;
         try
         {
+            // Single atomic UPDATE; the InvoiceId concurrency token makes a lost race fail here.
             await context.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
             return address;
         }
         catch (Exception ex) when (ex is DbUpdateConcurrencyException

@@ -50,6 +50,11 @@
             <div class="card mb-4">
                 <h3 class="card-title p-2">Settings</h3>
                 <div class="card-body">
+                    <div class="form-group form-check mb-3">
+                        <input asp-for="Enabled" type="checkbox" class="form-check-input" />
+                        <label asp-for="Enabled" class="form-check-label"></label>
+                        <p class="info-note">Show SUPRA as a payment method on invoices for this store.</p>
+                    </div>
                     <div class="form-group">
                         <label asp-for="MinConfirmations" class="form-label"></label>
                         <input asp-for="MinConfirmations" type="number" min="1" class="form-control w-auto" />

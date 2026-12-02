@@ -7,7 +7,7 @@ public class SupraNetwork : BTCPayNetworkBase
         CryptoCode = "SUPRA";
         DisplayName = "Supra";
         Divisibility = 8;
-        CryptoImagePath = "Resources/supra.svg";
+        CryptoImagePath = "Resources/supra.svg?v=2";
         DefaultRateRules =
         [
             "SUPRA_X = SUPRA_BTC * BTC_X",

@@ -8,12 +8,16 @@ using System.Threading.Tasks;
 using BTCPayServer.Abstractions.Constants;
 using BTCPayServer.Abstractions.Extensions;
 using BTCPayServer.Client;
+using BTCPayServer.Data;
+using BTCPayServer.Payments;
 using BTCPayServer.Plugins.Supra.Data;
 using BTCPayServer.Plugins.Supra.Services;
 using BTCPayServer.Plugins.Supra.ViewModels;
+using BTCPayServer.Services.Stores;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Newtonsoft.Json.Linq;
 
 namespace BTCPayServer.Plugins.Supra.Controllers;
 
@@ -22,14 +26,18 @@ namespace BTCPayServer.Plugins.Supra.Controllers;
 [Authorize(Policy = Policies.CanModifyStoreSettings, AuthenticationSchemes = AuthenticationSchemes.Cookie)]
 public class SupraStoreController(
     ISupraAddressStore addressStore,
-    IDbContextFactory<SupraDbContext> contextFactory) : Controller
+    IDbContextFactory<SupraDbContext> contextFactory,
+    StoreRepository storeRepository) : Controller
 {
     private const string ViewPath = "/Views/Supra/Settings.cshtml";
+    private static readonly PaymentMethodId Pmi = PaymentTypes.CHAIN.GetPaymentMethodId("SUPRA");
 
     [HttpGet("")]
     public async Task<IActionResult> Settings(string storeId, CancellationToken cancellationToken)
     {
         var model = new SupraSettingsViewModel();
+        var store = await storeRepository.FindStore(storeId);
+        model.Enabled = store?.GetPaymentMethodConfig(Pmi, false) is not null;
         await using (var db = await contextFactory.CreateDbContextAsync(cancellationToken))
         {
             var settings = await db.Settings.AsNoTracking()
@@ -84,6 +92,13 @@ public class SupraStoreController(
             settings.MinConfirmations = model.MinConfirmations;
             settings.UpdatedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync(cancellationToken);
+        }
+
+        var store = await storeRepository.FindStore(storeId);
+        if (store is not null)
+        {
+            store.SetPaymentMethodConfig(Pmi, model.Enabled ? new JObject() : null);
+            await storeRepository.UpdateStore(store);
         }
 
         var message = "SUPRA settings saved.";

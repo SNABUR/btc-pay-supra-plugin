@@ -461,3 +461,9 @@ $RECYCLE.BIN/
 addresses.txt
 tools/dist/
 plugin-artifacts/
+# Secrets and local/ops docs
+.env
+.env.*
+*.key
+*.pem
+docs/integration-handoff.md
