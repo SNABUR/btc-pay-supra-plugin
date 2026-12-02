@@ -27,10 +27,12 @@ namespace BTCPayServer.Plugins.Supra.Controllers;
 public class SupraStoreController(
     ISupraAddressStore addressStore,
     IDbContextFactory<SupraDbContext> contextFactory,
-    StoreRepository storeRepository) : Controller
+    StoreRepository storeRepository,
+    SpikeOptions spikeOptions) : Controller
 {
     private const string ViewPath = "/Views/Supra/Settings.cshtml";
     private static readonly PaymentMethodId Pmi = PaymentTypes.CHAIN.GetPaymentMethodId("SUPRA");
+    private static readonly PaymentMethodId SpikePmi = PaymentTypes.CHAIN.GetPaymentMethodId("SPIKE");
 
     [HttpGet("")]
     public async Task<IActionResult> Settings(string storeId, CancellationToken cancellationToken)
@@ -38,6 +40,8 @@ public class SupraStoreController(
         var model = new SupraSettingsViewModel();
         var store = await storeRepository.FindStore(storeId);
         model.Enabled = store?.GetPaymentMethodConfig(Pmi, false) is not null;
+        model.SpikeEnabled = store?.GetPaymentMethodConfig(SpikePmi, false) is not null;
+        model.SpikeMaxInvoiceUsd = spikeOptions.MaxInvoiceUsd;
         await using (var db = await contextFactory.CreateDbContextAsync(cancellationToken))
         {
             var settings = await db.Settings.AsNoTracking()
@@ -98,6 +102,7 @@ public class SupraStoreController(
         if (store is not null)
         {
             store.SetPaymentMethodConfig(Pmi, model.Enabled ? new JObject() : null);
+            store.SetPaymentMethodConfig(SpikePmi, model.SpikeEnabled ? new JObject() : null);
             await storeRepository.UpdateStore(store);
         }
 

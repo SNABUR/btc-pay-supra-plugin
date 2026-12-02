@@ -8,7 +8,8 @@ public class SupraNetworkTests
         var network = new SupraNetwork();
         Assert.Equal("SUPRA", network.CryptoCode);
         Assert.Equal("Supra", network.DisplayName);
-        Assert.Equal(8, network.Divisibility);
+        // Quoted in whole SUPRA; the chain itself has 8 decimals.
+        Assert.Equal(0, network.Divisibility);
         Assert.Contains("SUPRA_X = SUPRA_BTC * BTC_X", network.DefaultRateRules);
         Assert.Contains("SUPRA_BTC = supraoracle(SUPRA_BTC)", network.DefaultRateRules);
     }

@@ -59,8 +59,17 @@ function fail(message) {
 
 function usage() {
   console.error('Usage:');
-  console.error('  node generate-addresses.ts --mnemonic "<24 words>" [--count 100]');
+  console.error('  MNEMONIC="..." node generate-addresses.ts [--start 0] [--count 100]');
+  console.error('  node generate-addresses.ts --mnemonic "<24 words>" [--start 0] [--count 100]');
   console.error('  node generate-addresses.ts --selftest');
+  console.error('');
+  console.error('Prefer the MNEMONIC env var: --mnemonic puts the seed in the shell history and in ps.');
+}
+
+function parseStart(raw) {
+  const start = Number(raw);
+  if (!Number.isInteger(start) || start < 0 || start > HARDENED) fail('--start must be an index between 0 and 2147483648');
+  return start;
 }
 
 function parseCount(raw) {
@@ -82,11 +91,13 @@ function selftest() {
 function main(argv) {
   if (argv.includes('--selftest')) return selftest();
 
-  let mnemonic;
+  let mnemonic = process.env.MNEMONIC;
   let count = 1;
+  let start = 0;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--mnemonic') mnemonic = argv[++i];
     else if (argv[i] === '--count') count = parseCount(argv[++i]);
+    else if (argv[i] === '--start') start = parseStart(argv[++i]);
     else if (argv[i] === '--help' || argv[i] === '-h') return usage();
     // Never echo the raw token: a bare seed phrase must not reach logs or terminals.
     else fail('Unknown argument (run with --help for usage).');
@@ -99,7 +110,7 @@ function main(argv) {
   if (!validateMnemonic(mnemonic, wordlist)) fail('Invalid BIP-39 mnemonic (English wordlist)');
 
   const seed = mnemonicToSeedSync(mnemonic);
-  for (let index = 0; index < count; index++) console.log(deriveAddress(seed, index));
+  for (let index = start; index < start + count; index++) console.log(deriveAddress(seed, index));
 }
 
 try {

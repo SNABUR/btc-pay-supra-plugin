@@ -7,6 +7,7 @@ using BTCPayServer.Payments;
 using BTCPayServer.Plugins.Supra.Services;
 using BTCPayServer.Plugins.Supra.ViewModels;
 using BTCPayServer.Services.Invoices;
+using BTCPayServer.Services.Stores;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using NBXplorer;
@@ -22,6 +23,7 @@ namespace BTCPayServer.Plugins.Supra.Controllers;
 [Route("supra/pay/{invoiceId}")]
 public class SupraPayController(
     InvoiceRepository invoiceRepository,
+    StoreRepository storeRepository,
     NBXplorerNetworkProvider networkProvider) : Controller
 {
     private static readonly PaymentMethodId Pmi = PaymentTypes.CHAIN.GetPaymentMethodId("SUPRA");
@@ -35,8 +37,10 @@ public class SupraPayController(
             return NotFound();
 
         var due = prompt.Calculate().Due;
+        var store = await storeRepository.FindStore(invoice.StoreId);
         return View("/Views/Supra/Pay.cshtml", new SupraPayViewModel
         {
+            StoreName = store?.StoreName ?? "Spikey Shop",
             InvoiceId = invoice.Id,
             Address = prompt.Destination,
             Amount = due.ToString("0.########", CultureInfo.InvariantCulture),

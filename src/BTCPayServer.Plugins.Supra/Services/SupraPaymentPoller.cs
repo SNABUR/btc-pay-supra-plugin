@@ -22,6 +22,7 @@ namespace BTCPayServer.Plugins.Supra.Services;
 /// </summary>
 public class SupraPaymentPoller(
     PaymentMethodId pmi,
+    SupraAsset asset,
     InvoiceRepository invoiceRepository,
     PaymentService paymentService,
     PaymentMethodHandlerDictionary handlers,
@@ -34,12 +35,14 @@ public class SupraPaymentPoller(
     private static readonly TimeSpan MaxBackoff = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan MaxInvoiceAge = TimeSpan.FromDays(7);
     private const int DefaultMinConfirmations = 1;
+    private const int MaxRecycledPerPass = 25;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         try
         {
-            if (!await ShouldProcessDepositsAsync(stoppingToken))
+            // The feature-flag check only concerns the native SUPRA coin (coin -> FA migration).
+            if (asset == SupraAsset.Supra && !await ShouldProcessDepositsAsync(stoppingToken))
                 return;
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -107,6 +110,10 @@ public class SupraPaymentPoller(
     /// <summary>One pass: detect new deposits and recompute confirmations of known ones.</summary>
     private async Task PollAsync(CancellationToken ct)
     {
+        // Only the SUPRA instance recycles; the SPIKE instance shares the same address table.
+        if (asset == SupraAsset.Supra)
+            await RecycleAddressesAsync(ct);
+
         // Watch the address, not the invoice: BTCPay stops monitoring an invoice when it expires,
         // but a late deposit must still be credited for the full window.
         var cutoff = DateTimeOffset.UtcNow - MaxInvoiceAge;
@@ -160,7 +167,7 @@ public class SupraPaymentPoller(
                 var existingPayments = invoice.GetPayments(false).Where(p => p.PaymentMethodId == pmi).ToList();
                 var existingKeys = BuildExistingKeys(existingPayments);
 
-                var fetched = await rpc.GetDepositsAsync(promptDetails.Address, ct);
+                var fetched = await rpc.GetDepositsAsync(promptDetails.Address, asset, ct);
                 foreach (var deposit in SupraDepositMatcher.NewDeposits(fetched, promptDetails.StartBlockHeight, existingKeys))
                 {
                     var confirmations = Confirmations(height, deposit.BlockHeight);
@@ -232,6 +239,52 @@ public class SupraPaymentPoller(
         foreach (var invoiceId in invoiceIdsToNotify)
             eventAggregator.Publish(new InvoiceNeedUpdateEvent(invoiceId));
     }
+
+    /// <summary>
+    /// Hands an address back 7 days after its invoice ended, whether it received a payment or not.
+    /// Late payments inside the window still go to the original invoice; after it, the address can
+    /// be reused (sweep the funds if you want them apart, like the Tether plugin).
+    /// </summary>
+    private async Task RecycleAddressesAsync(CancellationToken ct)
+    {
+        var cutoff = DateTimeOffset.UtcNow - MaxInvoiceAge;
+        List<SupraAddress> candidates;
+        await using (var db = await dbContextFactory.CreateDbContextAsync(ct))
+        {
+            candidates = await db.Addresses.AsNoTracking()
+                .Where(a => a.InvoiceId != null && a.AllocatedAt < cutoff)
+                .OrderBy(a => a.Id)
+                .Take(MaxRecycledPerPass)
+                .ToListAsync(ct);
+        }
+
+        var freed = 0;
+        foreach (var candidate in candidates)
+        {
+            ct.ThrowIfCancellationRequested();
+            var invoice = await invoiceRepository.GetInvoice(candidate.InvoiceId!);
+            // A missing invoice can't be checked, so its address stays used on purpose.
+            if (invoice is null || !CanRecycle(invoice))
+                continue;
+
+            await using var db = await dbContextFactory.CreateDbContextAsync(ct);
+            var row = await db.Addresses.FirstOrDefaultAsync(a => a.Id == candidate.Id, ct);
+            if (row is null || row.InvoiceId != candidate.InvoiceId)
+                continue;
+            row.InvoiceId = null;
+            row.StartBlockHeight = null;
+            row.AllocatedAt = default;
+            await db.SaveChangesAsync(ct);
+            freed++;
+        }
+
+        if (freed > 0)
+            logger.LogInformation("Supra: recycled {Count} address(es) whose invoices ended over 7 days ago", freed);
+    }
+
+    /// <summary>Only an invoice that is still open (partial payment) keeps its address.</summary>
+    public static bool CanRecycle(InvoiceEntity invoice)
+        => invoice.Status is not (InvoiceStatus.New or InvoiceStatus.Processing);
 
     private static HashSet<string> BuildExistingKeys(IEnumerable<PaymentEntity> payments)
     {

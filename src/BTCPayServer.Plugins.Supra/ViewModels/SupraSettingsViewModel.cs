@@ -16,6 +16,12 @@ public class SupraSettingsViewModel
     [Range(1, int.MaxValue, ErrorMessage = "Minimum confirmations must be at least 1.")]
     public int MinConfirmations { get; set; } = 1;
 
+    [Display(Name = "Enable SPIKE payments")]
+    public bool SpikeEnabled { get; set; }
+
+    /// <summary>Read-only: the cap is a server setting (BTCPAY_SPIKE_MAX_INVOICE_USD).</summary>
+    public decimal SpikeMaxInvoiceUsd { get; set; }
+
     [Display(Name = "Import SUPRA addresses")]
     public string? Addresses { get; set; }
 

@@ -50,7 +50,8 @@ public class SupraPaymentMethodHandlerTests
 
         Assert.Equal(handler.PaymentMethodId, context.Prompt.PaymentMethodId);
         Assert.Equal("SUPRA", context.Prompt.Currency);
-        Assert.Equal(8, context.Prompt.Divisibility);
+        // Quoted in whole SUPRA (the chain decimals live in SupraAmounts).
+        Assert.Equal(0, context.Prompt.Divisibility);
         Assert.Equal(Addr, context.Prompt.Destination);
         Assert.Contains(Addr, context.TrackedDestinations);
         var details = Assert.IsType<SupraPaymentPromptDetails>(handler.ParsePaymentPromptDetails(context.Prompt.Details));

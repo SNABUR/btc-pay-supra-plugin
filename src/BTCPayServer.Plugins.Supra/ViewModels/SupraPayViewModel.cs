@@ -2,6 +2,7 @@ namespace BTCPayServer.Plugins.Supra.ViewModels;
 
 public class SupraPayViewModel
 {
+    public string StoreName { get; set; } = "";
     public string InvoiceId { get; set; } = "";
     public string Address { get; set; } = "";
     /// <summary>Amount due in SUPRA, formatted for display.</summary>

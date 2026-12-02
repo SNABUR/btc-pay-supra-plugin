@@ -47,19 +47,26 @@
             font-weight: 600; font-size: .9rem;
         }
         .hint { margin-top: .9rem; font-size: .78rem; color: var(--muted); line-height: 1.45; }
+        .hint a { color: var(--brand); }
         .msg { margin-top: .9rem; font-size: .85rem; line-height: 1.45; }
         .msg.err { color: #b91c1c; }
         .msg.ok { color: #047857; }
         .msg a { color: var(--brand); }
         .done { font-size: 1.1rem; font-weight: 600; }
+        .qrbox { margin-top: 1rem; text-align: center; }
+        .qrbox img, .qrbox canvas { border-radius: 8px; }
+        #starkey-qr img { display: block; margin: 0 auto; }
         .hidden { display: none !important; }
+        .is-mobile #desktop-hint, .is-mobile #retry, .is-mobile #qrbox, .is-mobile #diag { display: none !important; }
+        .is-desktop #deep-link { display: none !important; }
+        @@media (max-width: 640px) { #qrbox { display: none; } }
     </style>
 </head>
 <body>
 <div class="card">
     <div class="brand">
         <img src="~/Resources/supra.svg?v=2" alt="" />
-        <span>spikey.shop</span>
+        <span>@Model.StoreName</span>
     </div>
 
     <div class="amount">@Model.Amount SUPRA</div>
@@ -75,7 +82,7 @@
 
     @if (payable)
     {
-        <button class="primary" id="pay" type="button"
+        <button class="primary" id="pay" type="button" disabled
                 data-address="@Model.Address"
                 data-value="@Model.AmountBaseUnits"
                 data-amount="@Model.Amount"
@@ -83,10 +90,27 @@
                 data-invoice-url="@Model.InvoiceUrl"
                 data-page-url="@Model.PageUrl"
                 data-tx-url="@(Model.ChainId == "8" ? "https://suprascan.io/txn/" : "https://testnet.suprascan.io/txn/")">
-            Connect StarKey
+            Looking for StarKey…
         </button>
-        <div class="hint" id="hint">
-            Send exactly @Model.Amount SUPRA from your own wallet if you prefer.
+
+        <div id="fallback" class="hidden">
+            <a class="secondary" id="deep-link" href="#">Open in StarKey</a>
+            <div class="qrbox" id="qrbox">
+                <div id="starkey-qr"></div>
+                <div class="hint">Or scan this with your phone to pay from StarKey.</div>
+            </div>
+            <div class="hint" id="desktop-hint">
+                StarKey's extension is not answering. If it is installed, check its site access
+                (<code>chrome://extensions</code> → StarKey → On all sites) and reload.
+                <a href="https://chromewebstore.google.com/detail/starkey-wallet-the-offici/hcjhpkgbmechpabifbggldplacolbkoh"
+                   target="_blank" rel="noopener">Install the extension</a>
+            </div>
+            <button class="secondary" id="retry" type="button">I have StarKey — check again</button>
+            <div class="hint" id="diag"></div>
+        </div>
+
+        <div class="hint">
+            Or send exactly @Model.Amount SUPRA to the address above from any wallet.
         </div>
         <div class="msg" id="msg"></div>
     }
@@ -99,11 +123,11 @@
     }
 </div>
 
+<script src="~/js/qrcode.js" asp-append-version="true"></script>
 <script>
     (function () {
         var btn = document.getElementById('pay');
         var msg = document.getElementById('msg');
-        var hint = document.getElementById('hint');
         var copy = document.getElementById('copy');
 
         copy.addEventListener('click', function () {
@@ -127,20 +151,67 @@
         function provider() { return window.starkey && window.starkey.supra; }
         function say(text, kind) { msg.textContent = text; msg.className = 'msg ' + (kind || ''); }
 
-        // Outside StarKey there is no provider; offer the documented mobile deep link instead.
-        if (!provider()) {
+        var isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+        document.documentElement.classList.add(isMobile ? 'is-mobile' : 'is-desktop');
+
+        var deepLink = 'https://starkey.app/dApps?url=' + encodeURIComponent(cfg.pageUrl);
+        document.getElementById('deep-link').href = deepLink;
+
+        // Outside StarKey: desktop gets the extension + retry, mobile gets the deep link and the QR.
+        function showFallback() {
             btn.classList.add('hidden');
-            var open = document.createElement('a');
-            open.className = 'secondary';
-            open.textContent = 'Open in StarKey';
-            open.href = 'https://starkey.app/dApps?url=' + encodeURIComponent(cfg.pageUrl);
-            var install = document.createElement('div');
-            install.className = 'hint';
-            install.textContent = 'On a computer, install the StarKey extension, then reload this page.';
-            btn.parentNode.insertBefore(open, hint);
-            btn.parentNode.insertBefore(install, hint);
-            return;
+            document.getElementById('fallback').classList.remove('hidden');
+            if (!window.QRCode || isMobile) return;
+            new QRCode(document.getElementById('starkey-qr'), {
+                text: deepLink,
+                width: 150,
+                height: 150,
+                correctLevel: QRCode.CorrectLevel.M
+            });
         }
+
+        function onWallet() {
+            document.getElementById('fallback').classList.add('hidden');
+            btn.classList.remove('hidden');
+            btn.disabled = false;
+            btn.textContent = 'Connect StarKey';
+        }
+
+        // StarKey injects window.starkey asynchronously; it can also arrive after a slow load.
+        var tries = 0;
+        var timer = null;
+        function startPolling() {
+            clearInterval(timer);
+            tries = 0;
+            timer = setInterval(function () {
+                if (provider()) {
+                    clearInterval(timer);
+                    onWallet();
+                } else if (++tries >= 40) {
+                    clearInterval(timer);
+                }
+            }, 500);
+        }
+
+        showFallback();
+        startPolling();
+
+        document.getElementById('retry').addEventListener('click', function () {
+            var retry = this;
+            retry.textContent = 'Looking for StarKey…';
+            setTimeout(function () {
+                if (provider()) return;
+                retry.textContent = 'I have StarKey — check again';
+                document.getElementById('diag').textContent = window.starkey
+                    ? 'StarKey is loaded, but window.starkey.supra is missing.'
+                    : 'No StarKey extension answered in this browser.';
+            }, 4000);
+            startPolling();
+        });
+
+        window.addEventListener('message', function (e) {
+            if (e && e.data && e.data.name === 'starkey-extension-installed') startPolling();
+        });
 
         var account = null;
         btn.addEventListener('click', async function () {
@@ -148,7 +219,10 @@
             btn.disabled = true;
             try {
                 if (!account) {
-                    var accounts = await p.connect();
+                    // StarKey's connect() does not always resolve with the accounts; ask for them
+                    // explicitly, the way the working Hoglet dApp does.
+                    var connected = await p.connect();
+                    var accounts = (connected && connected.length) ? connected : await p.account();
                     // connect() resolves null (not a rejection) when the user cancels.
                     if (!accounts || !accounts.length) { say('Connection cancelled.'); return; }
                     account = accounts[0];
@@ -167,7 +241,6 @@
                     options: { waitForTransaction: false }
                 });
                 btn.classList.add('hidden');
-                hint.classList.add('hidden');
                 var link = document.createElement('a');
                 link.href = cfg.txUrl + hash;
                 link.target = '_blank';

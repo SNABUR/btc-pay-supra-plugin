@@ -6,7 +6,7 @@ namespace BTCPayServer.Plugins.Supra.Services;
 
 public static class SupraAmounts
 {
-    // SupraNetwork.Divisibility: SUPRA has 8 decimals.
+    // SUPRA has 8 decimals on-chain, whatever the quote divisibility is.
     private const decimal UnitsPerCoin = 100_000_000m;
 
     /// <summary>

@@ -467,3 +467,6 @@ plugin-artifacts/
 *.key
 *.pem
 docs/integration-handoff.md
+
+# graphify knowledge graph (local, rebuilt on demand)
+graphify-out/
